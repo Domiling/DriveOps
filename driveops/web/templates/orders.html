@@ -1,0 +1,130 @@
+{% extends "_shell.html" %}
+{% block page_id %}orders{% endblock %}
+{% block page_title %}{{ t('orders.title') }}{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <form class="filters" method="get" action="/orders">
+    <label class="inline">{{ t('orders.date_from') }} <input class="input" type="date" name="date_from" value="{{ date_from }}"></label>
+    <label class="inline">{{ t('orders.date_to') }} <input class="input" type="date" name="date_to" value="{{ date_to }}"></label>
+    <label class="inline">{{ t('orders.platform') }}
+      <select class="select" name="platform">
+        <option value="">{{ t('common.all') }}</option>
+        {% for p in platform_options %}
+        <option value="{{ p.id }}" {{ 'selected' if platform == p.id }}>{{ p.name }}{{ '' if p.enabled else '（已停用）' }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="inline">{{ t('orders.status') }}
+      <select class="select" name="status">
+        <option value="">{{ t('common.all') }}</option>
+        <option value="settled" {{ 'selected' if status == 'settled' }}>{{ t('orders.status_settled') }}</option>
+        <option value="unsettled" {{ 'selected' if status == 'unsettled' }}>{{ t('orders.status_unsettled') }}</option>
+      </select>
+    </label>
+    <label class="inline">{{ t('orders.kw') }} <input class="input" type="search" name="kw" value="{{ kw }}" maxlength="64"></label>
+    <button class="btn" type="submit">{{ t('common.filter') }}</button>
+    {% if date_from or date_to or platform or status or kw or shift_date %}<a class="btn ghost" href="/orders">{{ t('common.reset') }}</a>{% endif %}
+  </form>
+  <button class="btn primary" data-open-drawer="order-drawer" data-mode="create">{{ t('orders.new') }}</button>
+</div>
+
+<div class="panel">
+  {% if data['items'] %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th><a class="link" href="{{ url_for(offset=0, sort='shift_date', direction=('asc' if direction == 'desc' else 'desc') if sort == 'shift_date' else 'desc') }}">{{ t('orders.date') }}{{ ' ↓' if sort == 'shift_date' and direction == 'desc' else ' ↑' if sort == 'shift_date' else '' }}</a></th>
+          <th>{{ t('orders.platform') }}</th>
+          <th><a class="link" href="{{ url_for(offset=0, sort='accepted', direction=('asc' if direction == 'desc' else 'desc') if sort == 'accepted' else 'desc') }}">{{ t('orders.accepted') }}{{ ' ↓' if sort == 'accepted' and direction == 'desc' else ' ↑' if sort == 'accepted' else '' }}</a></th>
+          <th>{{ t('orders.completed') }}</th>
+          <th class="num"><a class="link" href="{{ url_for(offset=0, sort='amount', direction=('asc' if direction == 'desc' else 'desc') if sort == 'amount' else 'desc') }}">{{ t('orders.amount') }}{{ ' ↓' if sort == 'amount' and direction == 'desc' else ' ↑' if sort == 'amount' else '' }}</a></th>
+          <th class="num">{{ t('orders.received') }}</th>
+          <th>{{ t('orders.status') }}</th>
+          <th>{{ t('orders.card') }}</th>
+          <th>{{ t('orders.note') }}</th>
+          <th>{{ t('common.actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in data['items'] %}
+        <tr>
+          <td class="strong">{{ item.shift_date }}</td>
+          <td>{{ item.platform_name }}{% if item.platform_deleted %}<span class="badge muted">{{ t('orders.deleted_platform') }}</span>{% elif not item.platform_enabled %}<span class="badge muted">{{ t('orders.disabled_platform') }}</span>{% endif %}</td>
+          <td>{{ item.accepted_time }}</td>
+          <td>{{ item.completed_time or '—' }}</td>
+          <td class="num">{{ item.amount }}</td>
+          <td class="num {{ 'unsettled' if item.received_amount is none }}">{{ item.received_amount if item.received_amount is not none else '—' }}</td>
+          <td>{% if item.status == 'settled' %}<span class="badge ok">{{ t('orders.status_settled') }}</span>{% else %}<span class="badge warn">{{ t('orders.status_unsettled') }}</span>{% endif %}</td>
+          <td class="clip" title="{{ item.card_label or '' }}">{{ item.card_label or '—' }}</td>
+          <td class="clip" title="{{ item.note }}">{{ item.note or '—' }}</td>
+          <td class="row-actions">
+            {% if item.status == 'unsettled' %}
+            <button class="btn small" data-action="settle-order" data-payload='{{ item | pretty }}'>{{ t('orders.settle') }}</button>
+            {% endif %}
+            <button class="btn small" data-open-drawer="order-drawer" data-mode="edit" data-payload='{{ item | pretty }}'>{{ t('common.edit') }}</button>
+            <button class="btn small danger ghost" data-action="delete-order" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{{ t('common.no_data') }}</div>
+  {% endif %}
+</div>
+
+{% if data.total > data.limit %}
+<div class="pagination">
+  <span>{{ t('common.total', n=data.total) }}</span>
+  {% if has_prev %}<a class="btn ghost" href="{{ url_for(offset=prev_offset) }}">{{ t('common.prev') }}</a>{% endif %}
+  {% if has_next %}<a class="btn ghost" href="{{ url_for(offset=next_offset) }}">{{ t('common.next') }}</a>{% endif %}
+</div>
+{% endif %}
+
+<div class="drawer" id="order-drawer" hidden>
+  <div class="drawer-head"><span>{{ t('orders.new') }}</span>
+    <button type="button" class="icon-btn" data-close-drawer aria-label="{{ t('common.close') }}">✕</button></div>
+  <form id="order-form" class="stack">
+    <input type="hidden" id="order-id">
+    <label>{{ t('orders.shift_label') }}
+      <select id="order-shift" required>
+        <option value="">—</option>
+        {% for s in shift_options %}<option value="{{ s.work_date }}">{{ s.work_date }}（{{ s.start_time }}–{{ s.end_time }}）</option>{% endfor %}
+      </select>
+    </label>
+    <label>{{ t('orders.platform_label') }}
+      <select id="order-platform" required>
+        <option value="">—</option>
+        {% for p in platform_options %}<option value="{{ p.id }}" data-enabled="{{ 1 if p.enabled else 0 }}">{{ p.name }}{{ '' if p.enabled else '（已停用）' }}</option>{% endfor %}
+      </select>
+    </label>
+    <div class="field-row">
+      <label>{{ t('orders.accepted_label') }}<input type="time" id="order-accepted" required></label>
+      <label>{{ t('orders.completed_label') }}<input type="time" id="order-completed"></label>
+    </div>
+    <div class="field-row">
+      <label>{{ t('orders.amount_label') }}<input type="text" id="order-amount" inputmode="decimal" placeholder="0.00" required></label>
+      <label>{{ t('orders.received_label') }}<input type="text" id="order-received" inputmode="decimal" placeholder="0.00"></label>
+    </div>
+    <label>{{ t('orders.card_label') }}
+      <select id="order-card">
+        <option value="">—</option>
+        {% for c in card_options %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>{{ t('orders.note_label') }}
+      <textarea id="order-note" rows="2" maxlength="200"></textarea></label>
+    <div class="dup-warning" id="order-dup-warning" hidden>
+      <div class="dup-title">{{ t('orders.dup_title') }}</div>
+      <div class="dup-detail" id="order-dup-detail"></div>
+      <label class="check"><input type="checkbox" id="order-dup-confirm"> {{ t('orders.dup_confirm') }}</label>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="submit" class="btn primary">{{ t('common.save') }}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

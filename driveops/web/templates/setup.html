@@ -1,0 +1,21 @@
+{% extends "_auth_base.html" %}
+{% block page_id %}setup{% endblock %}
+{% block auth_title %}{{ t('setup.title') }}{% endblock %}
+{% block auth_desc %}<p class="auth-desc">{{ t('setup.desc') }}</p>{% endblock %}
+{% block auth_form %}
+<form id="setup-form" class="stack">
+  <label>{{ t('setup.username') }}
+    <input type="text" id="setup-username" autocomplete="username" required minlength="2" maxlength="64">
+  </label>
+  <label>{{ t('setup.display_name') }}
+    <input type="text" id="setup-display-name" maxlength="64">
+  </label>
+  <label>{{ t('setup.password') }}
+    <input type="password" id="setup-password" autocomplete="new-password" required minlength="8" maxlength="128">
+  </label>
+  <label>{{ t('setup.password2') }}
+    <input type="password" id="setup-password2" autocomplete="new-password" required minlength="8" maxlength="128">
+  </label>
+  <button type="submit" class="btn primary block" id="setup-submit">{{ t('setup.submit') }}</button>
+</form>
+{% endblock %}

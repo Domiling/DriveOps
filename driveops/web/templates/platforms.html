@@ -1,0 +1,80 @@
+{% extends "_shell.html" %}
+{% block page_id %}platforms{% endblock %}
+{% block page_title %}{{ t('platforms.title') }}{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <form class="filters" method="get" action="/platforms">
+    <input class="input" type="search" name="kw" value="{{ kw }}" placeholder="{{ t('platforms.name') }}">
+    <button class="btn" type="submit">{{ t('common.filter') }}</button>
+    {% if kw %}<a class="btn ghost" href="/platforms">{{ t('common.reset') }}</a>{% endif %}
+  </form>
+  <button class="btn primary" data-open-drawer="platform-drawer" data-mode="create">{{ t('platforms.new') }}</button>
+</div>
+
+<div class="panel">
+  {% if data['items'] %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('platforms.name') }}</th><th>{{ t('platforms.alias') }}</th>
+          <th class="num">{{ t('platforms.commission') }}</th>
+          <th class="num">{{ t('platforms.usage') }}</th>
+          <th>{{ t('platforms.status') }}</th><th>{{ t('platforms.remark') }}</th><th>{{ t('common.actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in data['items'] %}
+        <tr data-row="platform-{{ item.id }}">
+          <td class="strong">{{ item.name }}</td>
+          <td>{{ item.alias or '—' }}</td>
+          <td class="num">{{ item.commission_display }}</td>
+          <td class="num">{{ item.order_count }}</td>
+          <td>{% if item.enabled %}<span class="badge ok">{{ t('common.enabled') }}</span>{% else %}<span class="badge muted">{{ t('common.disabled') }}</span>{% endif %}</td>
+          <td class="clip" title="{{ item.remark }}">{{ item.remark or '—' }}</td>
+          <td class="row-actions">
+            <button class="btn small" data-open-drawer="platform-drawer" data-mode="edit" data-payload='{{ item | pretty }}'>{{ t('common.edit') }}</button>
+            <button class="btn small ghost" data-action="toggle-platform" data-payload='{{ item | pretty }}'>{{ t('platforms.toggle_disable') if item.enabled else t('platforms.toggle_enable') }}</button>
+            <button class="btn small danger ghost" data-action="delete-platform" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{{ t('common.no_data') }}</div>
+  {% endif %}
+</div>
+
+{% if data.total > data.limit %}
+<div class="pagination">
+  <span>{{ t('common.total', n=data.total) }}</span>
+  {% if has_prev %}<a class="btn ghost" href="{{ url_for(offset=prev_offset) }}">{{ t('common.prev') }}</a>{% endif %}
+  {% if has_next %}<a class="btn ghost" href="{{ url_for(offset=next_offset) }}">{{ t('common.next') }}</a>{% endif %}
+</div>
+{% endif %}
+
+<div class="drawer" id="platform-drawer" hidden>
+  <div class="drawer-head"><span>{{ t('platforms.new') }}</span>
+    <button type="button" class="icon-btn" data-close-drawer aria-label="{{ t('common.close') }}">✕</button></div>
+  <form id="platform-form" class="stack" data-id="">
+    <input type="hidden" id="platform-id">
+    <label>{{ t('platforms.name_label') }}
+      <input type="text" id="platform-name" required maxlength="64"></label>
+    <label>{{ t('platforms.alias_label') }}
+      <input type="text" id="platform-alias" maxlength="64"></label>
+    <label>{{ t('platforms.commission_label') }}
+      <input type="text" id="platform-rate" inputmode="decimal" pattern="\d{1,3}(\.\d{1,2})?" maxlength="6"></label>
+    <label>{{ t('platforms.sort_label') }}
+      <input type="number" id="platform-sort" min="0" step="1"></label>
+    <label>{{ t('platforms.remark_label') }}
+      <textarea id="platform-remark" rows="2" maxlength="200"></textarea></label>
+    <label class="check"><input type="checkbox" id="platform-enabled" checked> {{ t('platforms.enable_label') }}</label>
+    <div class="form-actions">
+      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="submit" class="btn primary">{{ t('common.save') }}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

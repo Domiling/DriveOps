@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block layout %}
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><span class="brand-mark">D</span><span class="brand-text"><span class="brand-name">{{ app_name }}</span><span class="brand-sub">{{ t('app.subtitle') }}</span></span></div>
+    <nav class="nav">
+      <a class="nav-item {{ 'active' if page_id == 'dashboard' }}" href="/">{{ t('nav.dashboard') }}</a>
+      <a class="nav-item {{ 'active' if page_id == 'shifts' }}" href="/shifts">{{ t('nav.shifts') }}</a>
+      <a class="nav-item {{ 'active' if page_id == 'orders' }}" href="/orders">{{ t('nav.orders') }}</a>
+      <a class="nav-item {{ 'active' if page_id == 'platforms' }}" href="/platforms">{{ t('nav.platforms') }}</a>
+      <div class="nav-group">{{ t('nav.group_planned') }}</div>
+      <span class="nav-item disabled">{{ t('nav.expenses') }}</span>
+      <span class="nav-item disabled">{{ t('nav.cards') }}</span>
+      <span class="nav-item disabled">{{ t('nav.reports') }}</span>
+      <span class="nav-item disabled">{{ t('nav.trash') }}</span>
+      <span class="nav-item disabled">{{ t('nav.audit') }}</span>
+      <span class="nav-item disabled">{{ t('nav.backup') }}</span>
+      <span class="nav-item disabled">{{ t('nav.accounts') }}</span>
+    </nav>
+    <div class="sidebar-foot">v{{ version }}</div>
+  </aside>
+  <div class="backdrop" id="backdrop" hidden></div>
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn nav-toggle" id="nav-toggle" aria-label="menu">☰</button>
+      <div class="page-title">{{ t(title) }}</div>
+      <div class="top-right">
+        {% block topbar_extra %}{% endblock %}
+        <span class="today">{{ today_text }}</span>
+        <div class="user-menu">
+          <button class="user-btn" id="user-btn">{{ user_label }}<span class="caret">▾</span></button>
+          <div class="menu" id="user-menu" hidden>
+            <button class="menu-item" data-action="change-password">{{ t('topbar.change_password') }}</button>
+            <button class="menu-item" data-action="logout">{{ t('topbar.logout') }}</button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,4 @@
+# DriveOps runtime dependencies (keep minimal; no frontend build chain, no CDN)
+fastapi>=0.115.0,<1.0
+uvicorn>=0.30.0,<1.0
+jinja2>=3.1.2,<4.0

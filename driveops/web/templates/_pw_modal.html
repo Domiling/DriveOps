@@ -1,0 +1,22 @@
+<div class="modal-backdrop" id="pw-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><span>{{ t('pw.title') }}</span>
+      <button type="button" class="icon-btn" data-close-modal aria-label="{{ t('common.close') }}">✕</button></div>
+    <form id="pw-form" class="stack">
+      <label>{{ t('pw.current') }}
+        <input type="password" id="pw-current" autocomplete="current-password" required maxlength="128">
+      </label>
+      <label>{{ t('pw.new') }}
+        <input type="password" id="pw-new" autocomplete="new-password" required minlength="8" maxlength="128">
+      </label>
+      <label>{{ t('pw.new2') }}
+        <input type="password" id="pw-new2" autocomplete="new-password" required minlength="8" maxlength="128">
+      </label>
+      <div class="form-err" id="pw-err" hidden></div>
+      <div class="form-actions">
+        <button type="button" class="btn ghost" data-close-modal>{{ t('common.cancel') }}</button>
+        <button type="submit" class="btn primary">{{ t('pw.submit') }}</button>
+      </div>
+    </form>
+  </div>
+</div>

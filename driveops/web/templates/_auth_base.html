@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block page_id %}auth{% endblock %}
+{% block layout %}
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-brand"><span class="brand-mark">D</span> {{ app_name }}</div>
+    <h1>{% block auth_title %}{% endblock %}</h1>
+    {% block auth_desc %}{% endblock %}
+    {% block auth_form %}{% endblock %}
+    <div class="form-err" id="auth-err" hidden></div>
+  </div>
+</div>
+{% endblock %}

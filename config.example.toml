@@ -1,0 +1,38 @@
+# DriveOps configuration example.
+# Copy to `config.toml` (same directory as the project) and edit as needed.
+# Every value can also be overridden by environment variables (see README):
+#   DRIVEOPS_HOST, DRIVEOPS_PORT, DRIVEOPS_DATA_DIR, DRIVEOPS_SECRET_KEY,
+#   DRIVEOPS_SESSION_HOURS, DRIVEOPS_COOKIE_SECURE, DRIVEOPS_TIMEZONE,
+#   DRIVEOPS_CURRENCY_CODE, DRIVEOPS_CURRENCY_SYMBOL, DRIVEOPS_CURRENCY_DECIMALS,
+#   DRIVEOPS_LOG_LEVEL, DRIVEOPS_DOCS_ENABLED
+# Nothing here is required: the app runs on built-in defaults without a config file.
+
+[server]
+# Listen address and port. Use "0.0.0.0" when serving to the network.
+host = "127.0.0.1"
+port = 8600
+
+[paths]
+# Data directory (SQLite database lives here). MUST be kept separate from the
+# program directory so that upgrades never touch your data.
+data_dir = "./data"
+
+[security]
+# Leave empty to auto-generate a secret and store it in the data directory.
+secret_key = ""
+# Persistent session lifetime in hours (default 7 days).
+session_lifetime_hours = 168
+# Session cookie Secure flag: "auto" (HTTPS only), "true" or "false".
+cookie_secure = "auto"
+
+[app]
+# IANA timezone name (e.g. "Asia/Shanghai"), "UTC", or "local" for system time.
+timezone = "local"
+# Display currency. Amounts are stored as integer minor units; the number of
+# decimal places used for input validation and formatting.
+currency_code = "CNY"
+currency_symbol = "¥"
+currency_decimals = 2
+log_level = "info"
+# Expose FastAPI docs at /docs.
+docs_enabled = true
