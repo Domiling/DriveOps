@@ -443,6 +443,12 @@ ZH: dict[str, str] = {
     "err.backup_version": "备份与当前程序不兼容：备份含迁移版本 {applied}，当前程序要求 {declared}。请先升级程序或使用匹配版本的备份",
     "err.demo_refuse": "数据库中已有业务数据，已拒绝写入演示数据；请使用空数据目录后重试",
     "err.upgrade_unavailable": "在线升级将在后续版本提供（架构设计见 README「升级」章节）",
+    # CLI
+    "cli.description": "DriveOps 服务端命令行",
+    "cli.serve_help": "启动 Web 服务（默认）",
+    "cli.seed_demo_help": "向空数据库写入演示数据",
+    "cli.version_help": "输出版本号",
+    "cli.demo_done": "演示数据已写入（仅为中性示例数据）：",
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"zh": ZH}
