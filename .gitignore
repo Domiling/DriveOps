@@ -9,6 +9,11 @@ config.toml
 *.db-wal
 *.db-shm
 .DS_Store
+.env
+*.env
+*.sqlite
+*.sqlite3
+*.log
 dist/
 build/
 *.egg-info/

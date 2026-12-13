@@ -9,6 +9,11 @@ DriveOps 的全部重要变更记录于此。格式遵循
 ### 变更
 
 - 项目约定调整：代码标识符与字符串一律英文，注释与 docstring 一律中文（`AGENTS.md` 同步更新）；存量代码注释与 docstring 已全部翻译为中文。
+- CLI 文案（`python -m driveops` 的帮助与输出）改为从 `i18n.py` 目录取中文文案。
+
+### 安全
+
+- `.gitignore` 补充忽略 `.env`、`*.env`、`*.sqlite`、`*.sqlite3`、`*.log`，杜绝密钥/环境文件与日志误入库。
 
 ## [0.2.0] - 2026-12-14
 
