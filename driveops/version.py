@@ -5,4 +5,4 @@ APP_SUBTITLE = "代驾经营管理系统"
 API_VERSION = "v1"
 
 # Semantic version. Keep in sync with CHANGELOG.md and git tags.
-__version__ = "0.1.0"
+__version__ = "0.2.0"

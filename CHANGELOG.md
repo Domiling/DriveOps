@@ -1,29 +1,116 @@
-# Changelog
+# 变更日志
 
-All notable changes to DriveOps are documented here. Format follows
-[Keep a Changelog](https://keepachangelog.com/) and the project uses
-[Semantic Versioning](https://semver.org/).
+DriveOps 的全部重要变更记录于此。格式遵循
+[Keep a Changelog](https://keepachangelog.com/)，版本号遵循
+[语义化版本](https://semver.org/)。
+
+## [0.2.0] - 2026-12-14
+
+M2 完整发布：车辆支出、免佣卡、整班录入、数据报表、回收站、审计日志界面、网页端备份与导入、账号与 API 令牌（按三个批次实现，此处合并记录）。在线升级执行经评估推迟到 M3，M1 的架构设计与 501 稳定端点保持不变。
+
+### 新增
+
+**迁移**
+
+- `0002_expenses.sql`（发布即冻结）：`expense_categories` 字典 + `expenses` 表（整数最小货币单位、软删除、可选班次关联）。
+
+**车辆支出**
+
+- 支出分类字典 CRUD（启用/停用/排序/备注；停用分类不能用于新支出，历史支出不受影响）。
+- 支出记录 CRUD：分类（必填）、发生日期、金额、可选关联班次、备注；列表筛选（日期区间/分类/班次日期/关键词）与排序。
+- 删除班次不级联删除支出（可选关联保留）。
+
+**免佣卡**
+
+- 卡片 CRUD：所属平台、卡类型、折扣档、购买/到期日期、成本、使用次数上限、备注；有效/到期状态由数据推导。
+- 卡类型与折扣档字典 CRUD（折扣比例校验为 (0, 1] 两位小数）；停用字典或平台不能用于新卡片；订单保留被删卡片的引用关系。
+- 订单表单的卡归属下拉直接取自本模块。
+
+**整班录入**
+
+- `POST /api/v1/orders/batch`（`{shift_date, items[]}`，单次 ≤ 100 笔）：全部行先校验、单事务一次写入——任一行无效则整批失败（全成全败，无部分写入）。行级报错携带行号（`第 {n} 行：…`）；班内同平台同接单时间始终拒绝，与库内的疑似重复沿用人工确认规则（行内 `confirm_duplicate` 标记）。
+- 班次页新增「整班录入」工具栏按钮（班次可选）与行内按钮（班次固定），多行抽屉支持增删行、409 后按行显示「仍要保存」勾选、客户端过滤完全空白的行。
+- 每笔订单各写一条审计记录。
+
+**数据报表**
+
+- `/reports` 页面三个服务端渲染标签页：
+  - 月度结算：月度汇总卡（流水/到账/支出/净入/时薪/单量/班次数/在线时长/未结清笔数与流水）+ 按平台分解 + 支出按分类 + 班次明细；
+  - 年度汇总：12 个月行 + 年度合计行；
+  - 效率分析：逐月班均单量/单均在线分钟/单均到账/时薪 + 年度合计；分母为零的指标显示「—」（不产生无穷大）。
+- API `GET /api/v1/reports/monthly|yearly|efficiency`（统一响应包，`month=YYYY-MM` / `year=YYYY`，缺省取当前期间，格式错误严格返回 400）。
+- 月度数字按班次出门日期归集订单、按发生日期归集支出，与工作台口径一致；年度合计为 12 个月行之和；比率一律 `Decimal` 计算并按固定位数展示，仅用于显示、不参与存储。口径全部写入 README「统计口径」。
+
+**工作台**
+
+- 新增本月支出、净入（到账 − 支出）两个关键数；临期免佣卡提醒（默认 30 天窗口，可经 `app_settings` 键 `card_expiry_warn_days` 覆盖，口径见 README）。
+- 过时文案修正（订单卡下拉不再标注"M2 提供"）；JS i18n 取值修正为点号目录键（`T["js.saved"]`），提示语不再回退到英文硬编码。
+
+**回收站**
+
+- `/trash` 页面 + `GET /api/v1/trash`：聚合展示全部软删除数据（订单/班次/平台/支出/支出分类/免佣卡/卡类型/折扣档），支持类型与关键词筛选、分类型计数与分页。
+- 恢复 `POST /api/v1/trash/{entity}/{id}/restore`：先做冲突校验——字典拒绝与在用数据重名；班次拒绝出门日期已被在用班次占用；订单恢复要求所属班次与平台均在用（否则订单在订单列表中不可见）。
+- 彻底删除 `DELETE /api/v1/trash/{entity}/{id}?confirm=true`（写审计、含删除前完整快照）。引用检查覆盖在用与回收站数据：订单/支出无被依赖项；平台被订单或卡片引用时拒绝；卡片被订单引用时拒绝；卡类型/折扣档被卡片引用时拒绝；支出分类被支出引用时拒绝。彻底删除班次会级联清除其（必然已在回收站的）订单，但仍有支出引用时拒绝——历史关联始终可追溯。
+
+**审计日志**
+
+- `/audit` 只读页面 + `GET /api/v1/audit`：操作前缀（如 `order.`）、用户名、日期范围筛选与分页；详情抽屉展示解析后的操作前/后 JSON 快照（敏感字段已在写入时脱敏）。
+
+**备份与导入**
+
+- `/backup` 页面：一键导出当前数据库完整快照（SQLite 在线备份 API，不停机，写审计）；`POST /api/v1/backup/import`（需 `confirm=true`）。
+- 导入先校验后动手：SQLite `integrity_check`、必需数据表齐全、迁移版本与当前程序完全一致（不兼容直接拒绝，杜绝半迁移状态）；替换经在线备份 API 写入请求自身的打开连接——无数据库文件替换，Windows/POSIX 均可用。
+- 原始文件即请求体（无 multipart），运行依赖保持 fastapi/uvicorn/jinja2 三个不变。
+- 导入整体恢复备份时的登录会话：备份之后建立的会话失效（其使用者需重新登录），操作者自身会话通常保留；界面文案已如实说明。
+
+**账号与令牌**
+
+- `/accounts` 页面：账号信息、修改密码（复用既有弹窗）、下线其他会话（`POST /api/v1/auth/logout-others`，写审计）、活跃会话列表（标记当前会话）。
+- API 令牌管理：`GET|POST /api/v1/tokens`、`POST /api/v1/tokens/{id}/revoke`、`DELETE /api/v1/tokens/{id}`（软删除）。明文仅在创建时返回一次，仅存 SHA-256 哈希与 8 位显示前缀。
+- `X-API-Token` 请求头真实生效：`deps.get_current_user` 优先于会话 Cookie 解析令牌，更新 `last_used_at`；令牌调用方以伪用户 `token:<名称>` 出现，审计条目可归属。令牌请求不经 Cookie，天然免 CSRF（沿用中间件既有逻辑）。
+
+**其他**
+
+- 侧栏导航：原「规划中（M2）」占位项变为「系统」分组下的真实链接；工作台移除回收站占位行。
+- 演示数据填充器同时写入中性支出分类与支出记录。
+- 测试（离线）：支出/分类、卡片/类型/折扣档 CRUD 与校验、软删除与审计留痕、工作台支出/净入/临期卡口径；整班录入原子性、行号报错、行内与库内重复规则；报表月度/年度/效率的数学与已删数据排除；回收站聚合/筛选、恢复冲突、彻底删除确认与引用拒绝、班次级联；审计查询与页面；令牌发放/校验/认证/吊销；备份导出有效性、导入各类门槛与往返恢复；全部页面渲染。
+
+### 变更
+
+- `orders.list_card_options` 移至 cards 服务，作为订单表单卡下拉的单一来源。
+- `orders.create` 与整班录入共用行级校验（`_validate_new_order`），两条录入路径规则完全一致。
+- `deps.get_current_user` 优先解析 `X-API-Token`。
+- 文档收敛为单一中文版：移除英文版 README（README.en.md）；README 补全 M2 功能表、回收站语义、备份章节、API 摘要与安全设计。
+
+### 设计决策
+
+- 支出分类是用户可配置的字典——任何位置不硬编码分类名。
+- 彻底删除是严格的两阶段物理删除：只针对已在回收站的数据，每次均写审计（含完整删除前快照），被引用即拒绝——AGENTS.md「禁止物理删除业务数据」的规则对在线数据的删除端点依然成立。
+- 回收站聚合列表由 `services/trash.py` 中固定字面量 SELECT 的 UNION ALL 构成（表名不接触用户输入）。
+- 导入保持程序/数据目录分离：只经 SQLite 备份 API 替换当前数据库的数据内容，绝不写程序目录；要求迁移版本完全一致，避免新旧快照以半迁移状态启动。
+- 令牌不携带 user_id（沿用 M1 冻结表结构）：令牌作为系统级操作者，以可审计的 `token:<名称>` 身份行动。
+- 报表实时计算（无汇总表）；比率一律 `Decimal`、固定展示位数，浮点数不参与运算。
 
 ## [0.1.0] - 2026-12-14
 
-First public milestone (M1). Scope: skeleton + auth + workbench + platform/shift/order CRUD + core API + tests.
+首个公开里程碑（M1）。范围：项目骨架 + 认证 + 工作台 + 平台/班次/订单 CRUD + 核心 API + 测试。
 
-### Added
+### 新增
 
-- Project skeleton: FastAPI app factory, config system (TOML + env overrides), SQLite (WAL) access layer, idempotent versioned SQL migrations with fail-fast startup.
-- Auth: first-run admin setup (no default password), login/logout, password change (revokes other sessions), persistent server-side sessions (hashed session ids, HttpOnly/SameSite/Secure cookies), CSRF protection for cookie-borne writes.
-- Admin UI: responsive layout (sidebar / topbar / content), workbench with live-computed month figures, todos, recent shifts and quick entries; platform dictionary, shifts and orders pages with filters, sorting, pagination and drawer editing.
-- Platform dictionary CRUD (name / alias / commission percent / enable / sort / remark).
-- Shift CRUD: one shift per departure date, midnight-crossing duration handling, per-shift order aggregates.
-- Order CRUD: duplicate detection with explicit human confirmation, settle (received-amount backfill), card reference, data-derived settled/unsettled status, soft-delete cascade with shift deletion.
-- API `/api/v1`: system/health, system/version, auth (csrf/setup/login/logout/me/password), platforms, shifts, orders (+ settle); uniform envelope and error codes; upgrade endpoints present as stable 501 stubs.
-- Data layer: soft delete everywhere, audit log with secrets redaction, full M1-relevant schema (users, sessions, platforms, card dictionaries, cards, shifts, orders, audit_log, api_tokens, app_settings).
-- Neutral demo data seeder (`python -m driveops seed-demo`) that refuses non-empty databases.
-- Docs: bilingual README (install / config / backup / upgrade architecture / metrics / API digest), AGENTS.md conventions, MIT license, optional Dockerfile, one-click `run.sh`.
-- Tests (offline): migrations (idempotency, failure abort), config, money/time units, auth & CSRF, platform/shift/order CRUD, system endpoints, page rendering, workbench metric math.
+- 项目骨架：FastAPI 应用工厂、配置系统（TOML + 环境变量覆盖）、SQLite（WAL）访问层、幂等版本化 SQL 迁移（失败即中止启动）。
+- 认证：首次初始化管理员（无默认密码）、登录/登出、修改密码（吊销其他会话）、服务端持久会话（会话 ID 哈希存储、HttpOnly/SameSite/Secure Cookie）、基于 Cookie 写操作的 CSRF 防护。
+- 管理界面：响应式布局（侧栏/顶栏/内容区）、实时计算本月关键数的工作台、待办、最近班次与快捷入口；平台字典、班次、订单页面含筛选、排序、分页与抽屉编辑。
+- 平台字典 CRUD（名称/别名/抽成比例/启用/排序/备注）。
+- 班次 CRUD：每出门日期一个班次、跨午夜时长处理、按班次聚合订单数。
+- 订单 CRUD：重复检测 + 人工确认、回填到账、卡归属、状态由数据推导（未回填即未结清）、删除班次级联软删除其订单。
+- API `/api/v1`：system/health、system/version、auth（csrf/setup/login/logout/me/password）、platforms、shifts、orders（含 settle）；统一响应包与错误码；升级端点以稳定 501 存根存在。
+- 数据层：全面软删除、审计日志（敏感字段脱敏）、完整 M1 表结构（users、sessions、platforms、卡字典、cards、shifts、orders、audit_log、api_tokens、app_settings）。
+- 中性演示数据填充（`python -m driveops seed-demo`，拒绝非空数据库）。
+- 文档：README（安装/配置/备份/升级架构/统计口径/API 摘要）、AGENTS.md 协作约定、MIT 许可、可选 Dockerfile、一键 `run.sh`。
+- 测试（离线）：迁移（幂等、失败中止）、配置、金额/时间、认证与 CSRF、平台/班次/订单 CRUD、系统端点、页面渲染、工作台口径。
 
-### Design decisions
+### 设计决策
 
-- Money is stored as integer minor units; Decimal at boundaries; floats never touch amounts.
-- Statistics are computed live from base data (no summary tables); M1 metric definitions documented in README.
-- Program directory and data directory are strictly separated; upgrade flow designed (backup → verify → swap → migrate → health check → rollback) and implemented in a later milestone.
+- 金额以整数最小货币单位存储；边界处用 `Decimal`；浮点数不参与金额运算。
+- 统计实时从基础数据计算（不落汇总表）；M1 口径已写入 README。
+- 程序目录与数据目录严格分离；升级流程已设计（备份 → 校验 → 替换 → 迁移 → 健康检查 → 回滚），于后续里程碑实现。
