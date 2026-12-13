@@ -103,16 +103,22 @@ def test_batch_in_batch_duplicate_rows_rejected(client, authed):
     ctx = _prepare(client, authed)
     response = _post_batch(client, authed, "2026-01-20", [
         _row(ctx["a"]["id"], "21:00", "40.00"),
-        _row(ctx["a"]["id"], "21:00", "50.00"),  # 同平台 + 同接单时间
+        _row(ctx["a"]["id"], "21:00", "40.00"),  # 同平台 + 同接单时间 + 同金额
     ])
     assert response.status_code == 400
     assert "第 1 行" in response.json()["error"] and "第 2 行" in response.json()["error"]
-    # 同一时间在不同平台是允许的（重复规则按平台判定）
+    # 同一时间不同金额可共存（重复键包含金额）
     ok = _post_batch(client, authed, "2026-01-20", [
         _row(ctx["a"]["id"], "21:00", "40.00"),
-        _row(ctx["b"]["id"], "21:00", "50.00"),
+        _row(ctx["a"]["id"], "21:00", "50.00"),
     ])
     assert ok.status_code == 200
+    # 同一时间在不同平台是允许的（重复规则按平台判定）
+    other_platform = _post_batch(client, authed, "2026-01-20", [
+        _row(ctx["a"]["id"], "22:00", "40.00"),
+        _row(ctx["b"]["id"], "22:00", "40.00"),
+    ])
+    assert other_platform.status_code == 200
 
 
 def test_batch_db_duplicate_needs_row_confirmation(client, authed, db_conn: sqlite3.Connection):

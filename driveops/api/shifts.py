@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
 
 from ..services import shifts
-from .deps import get_db, require_user
+from .deps import get_db, require_user, require_write
 from .response import ok
 
 router = APIRouter(prefix="/api/v1/shifts", tags=["shifts"])
@@ -58,7 +58,7 @@ def create_shift(
     payload: ShiftIn,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     return ok(shifts.create(conn, actor=user, data=payload.model_dump(),
                             ip=request.client.host if request.client else ""))
@@ -70,7 +70,7 @@ def update_shift(
     payload: ShiftPatch,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     fields = payload.model_dump(exclude_unset=True)
     return ok(shifts.update(conn, actor=user, work_date=work_date, fields=fields,
@@ -82,7 +82,7 @@ def delete_shift(
     work_date: str,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
     confirm: bool = Query(default=False),
 ) -> dict:
     return ok(shifts.delete(conn, actor=user, work_date=work_date, confirm=confirm,

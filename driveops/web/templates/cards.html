@@ -134,7 +134,7 @@
         {% for dt in discount_tiers['items'] %}
         <tr data-row="discount-tier-{{ dt.id }}">
           <td class="strong">{{ dt.name }}</td>
-          <td class="num">{{ dt.rate }}</td>
+          <td class="num">{{ t('cards.tier_free') if dt.rate == '0' else dt.rate }}</td>
           <td class="num">{{ dt.sort_order }}</td>
           <td class="num">{{ dt.card_count }}</td>
           <td>{% if dt.enabled %}<span class="badge ok">{{ t('common.enabled') }}</span>{% else %}<span class="badge muted">{{ t('common.disabled') }}</span>{% endif %}</td>
@@ -182,7 +182,16 @@
       <input type="number" id="card-limit" min="0" step="1"></label>
     <label>{{ t('cards.note_label') }}
       <textarea id="card-note" rows="2" maxlength="200"></textarea></label>
-    <div class="form-actions">
+    <div id="card-benefit" class="benefit-box" hidden>
+      <div class="panel-head">{{ t('cards.benefit_title') }}</div>
+      <div class="stack">
+        <div>{{ t('cards.benefit_orders') }} <strong id="card-benefit-rows" class="num"></strong></div>
+        <div>{{ t('cards.benefit_expected') }} <strong id="card-benefit-expected" class="num"></strong></div>
+        <div>{{ t('cards.benefit_paid') }} <strong id="card-benefit-paid" class="num"></strong></div>
+        <div>{{ t('cards.benefit_saved') }} <strong id="card-benefit-saved" class="num"></strong></div>
+        <div>{{ t('cards.benefit_payback') }} <strong id="card-benefit-payback" class="num"></strong></div>
+      </div>
+    </div>    <div class="form-actions">
       <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
       <button type="submit" class="btn primary">{{ t('common.save') }}</button>
     </div>
@@ -216,7 +225,7 @@
     <label>{{ t('cards.tier_name_label') }}
       <input type="text" id="card-tier-name" required maxlength="64"></label>
     <label>{{ t('cards.tier_rate_label') }}
-      <input type="text" id="card-tier-rate" inputmode="decimal" pattern="0?\.\d{1,2}|1|1\.0{1,2}" maxlength="6"></label>
+      <input type="text" id="card-tier-rate" inputmode="decimal" pattern="0|0?\.\d{1,2}|1|1\.0{1,2}" maxlength="6"></label>
     <label>{{ t('cards.tier_sort_label') }}
       <input type="number" id="card-tier-sort" min="0" step="1"></label>
     <label>{{ t('cards.tier_remark_label') }}

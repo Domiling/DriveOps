@@ -48,6 +48,18 @@ def _present(row: dict) -> dict:
     }
 
 
+def _alias_clash(conn: sqlite3.Connection, alias: str, exclude_id: int | None = None) -> bool:
+    """检查别名是否已被其他存活平台占用；空别名不参与唯一性。"""
+    if not alias:
+        return False
+    sql = "SELECT id FROM platforms WHERE alias = ? AND deleted_at IS NULL"
+    params: list = [alias]
+    if exclude_id is not None:
+        sql += " AND id != ?"
+        params.append(exclude_id)
+    return db.one(conn.execute(sql, params)) is not None
+
+
 def _get_live(conn: sqlite3.Connection, platform_id: int) -> dict:
     row = db.one(conn.execute("SELECT * FROM platforms WHERE id = ? AND deleted_at IS NULL", (platform_id,)))
     if row is None:
@@ -111,6 +123,8 @@ def create(conn: sqlite3.Connection, *, actor: dict | None, data: dict, ip: str 
 
     if db.one(conn.execute("SELECT id FROM platforms WHERE name = ? AND deleted_at IS NULL", (name,))):
         raise ApiError(409, i18n.t("err.platform_name_dup"))
+    if _alias_clash(conn, alias):
+        raise ApiError(409, i18n.t("err.platform_alias_dup"))
 
     now = utc_now_iso()
     try:
@@ -122,7 +136,8 @@ def create(conn: sqlite3.Connection, *, actor: dict | None, data: dict, ip: str 
             )
             new_id = cursor.lastrowid
     except sqlite3.IntegrityError:
-        raise ApiError(409, i18n.t("err.platform_name_dup")) from None
+        # 名称/别名冲突已在上文预检；此处兜底并发写入下的唯一索引冲突。
+        raise ApiError(409, i18n.t("err.conflict")) from None
 
     row = _get_live(conn, new_id)
     audit.record(conn, actor=actor, action="platform.create", entity_type="platform", entity_id=new_id,
@@ -162,6 +177,8 @@ def update(conn: sqlite3.Connection, *, actor: dict | None, platform_id: int, fi
         )
         if clash:
             raise ApiError(409, i18n.t("err.platform_name_dup"))
+    if _alias_clash(conn, merged["alias"], exclude_id=platform_id):
+        raise ApiError(409, i18n.t("err.platform_alias_dup"))
 
     with db.tx(conn):
         conn.execute(

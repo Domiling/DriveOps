@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from tests.conftest import (make_expense, make_expense_category, make_order,
+from tests.conftest import (make_card, make_expense, make_expense_category, make_order,
                             make_platform, make_shift)
 
 
@@ -180,6 +180,32 @@ def test_efficiency_report_math(client, authed):
     assert totals["orders_per_shift"] == "3.0"
     assert totals["minutes_per_order"] == "120.0"
     assert totals["received_per_order"] == "25.00"
+
+
+def test_card_cost_enters_monthly_and_yearly_net(client, authed):
+    """卡成本按购买日期归月，净入 = 到账 − 支出 − 卡成本。"""
+    ctx = _seed_month(client, authed)
+    make_card(client, authed, ctx["a"]["id"], "2026-03-01", "2026-03-31", cost="298.00")
+    # 二月购买的卡不计入三月
+    make_card(client, authed, ctx["a"]["id"], "2026-02-20", "2026-04-20", cost="10.00")
+    # 软删除的卡不计入
+    deleted = make_card(client, authed, ctx["a"]["id"], "2026-03-15", "2026-03-20", cost="5.00")
+    client.delete(f"/api/v1/cards/{deleted['id']}?confirm=true", headers={"X-CSRF-Token": authed})
+
+    data = client.get("/api/v1/reports/monthly?month=2026-03").json()["data"]
+    assert data["summary"]["card_cost"] == "298.00"
+    assert data["summary"]["net"] == "-348.50"  # 75.00 - 125.50 - 298.00
+
+    yearly = client.get("/api/v1/reports/yearly?year=2026").json()["data"]
+    march = next(m for m in yearly["months"] if m["month"] == "2026-03")
+    assert march["card_cost"] == "298.00"
+    assert march["net"] == "-348.50"
+    feb = next(m for m in yearly["months"] if m["month"] == "2026-02")
+    assert feb["card_cost"] == "10.00"
+    assert feb["net"] == "-10.00"
+    totals = yearly["totals"]
+    assert totals["card_cost"] == "308.00"
+    assert totals["net"] == "-358.50"  # 75.00 - 125.50 - 308.00（本测试只有三月数据）
 
 
 def test_reports_require_auth(client):

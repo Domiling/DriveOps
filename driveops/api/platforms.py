@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
 
 from ..services import platforms
-from .deps import get_db, require_user
+from .deps import get_db, require_user, require_write
 from .response import ok
 
 router = APIRouter(prefix="/api/v1/platforms", tags=["platforms"])
@@ -61,7 +61,7 @@ def create_platform(
     payload: PlatformIn,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     data = payload.model_dump()
     return ok(platforms.create(conn, actor=user, data=data, ip=request.client.host if request.client else ""))
@@ -73,7 +73,7 @@ def update_platform(
     payload: PlatformPatch,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     fields = payload.model_dump(exclude_unset=True)
     return ok(platforms.update(conn, actor=user, platform_id=platform_id, fields=fields,
@@ -85,7 +85,7 @@ def delete_platform(
     platform_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
     confirm: bool = Query(default=False),
 ) -> dict:
     return ok(platforms.delete(conn, actor=user, platform_id=platform_id, confirm=confirm,

@@ -48,11 +48,13 @@ def test_discount_tier_crud_and_rate_validation(client, authed):
     assert too_big.status_code == 400
     assert "折扣比例" in too_big.json()["error"]
 
-    zero = client.post(TIER_API, json={"name": "无效2", "rate": "0"}, headers={"X-CSRF-Token": authed})
-    assert zero.status_code == 400
-
     too_precise = client.post(TIER_API, json={"name": "无效3", "rate": "0.123"}, headers={"X-CSRF-Token": authed})
     assert too_precise.status_code == 400
+
+    # rate = 0 合法：表示佣金全免
+    zero = client.post(TIER_API, json={"name": "全免档", "rate": "0"}, headers={"X-CSRF-Token": authed})
+    assert zero.status_code == 200
+    assert zero.json()["data"]["rate"] == "0"
 
     # 留空 rate 默认为 1（无折扣）
     default_rate = client.post(TIER_API, json={"name": "无折扣档"}, headers={"X-CSRF-Token": authed})
@@ -62,6 +64,51 @@ def test_discount_tier_crud_and_rate_validation(client, authed):
     patched = client.patch(f"{TIER_API}/{tier['id']}", json={"rate": "0.85"}, headers={"X-CSRF-Token": authed})
     assert patched.status_code == 200
     assert patched.json()["data"]["rate"] == "0.85"
+
+
+# -------------------------------------------------------- 本卡收益 ----
+
+def test_card_benefit_calculation(client, authed):
+    """收益估算：只计已结清挂卡订单；回本进度 = 省下 ÷ 卡成本。"""
+    platform = make_platform(client, authed, name="收益平台", commission_rate="15")
+    card = make_card(client, authed, platform["id"], "2026-03-01", "2026-03-31", cost="30.00")
+    make_shift(client, authed, "2026-03-05", start="20:00", end="02:00")
+    # 免佣卡挂卡单：到账 = 流水（平台未抽成）
+    make_order(client, authed, "2026-03-05", platform["id"], accepted_time="21:00",
+               amount="100.00", received_amount="100.00", card_id=card["id"])
+    make_order(client, authed, "2026-03-05", platform["id"], accepted_time="22:00",
+               amount="200.00", received_amount="200.00", card_id=card["id"])
+    # 未结算订单不计入
+    make_order(client, authed, "2026-03-05", platform["id"], accepted_time="23:00",
+               amount="50.00", card_id=card["id"])
+
+    got = client.get(f"{CARD_API}/{card['id']}").json()["data"]
+    b = got["benefit"]
+    assert b["order_count"] == 2
+    assert b["expected_commission"] == "45.00"  # (100 + 200) × 15%
+    assert b["paid_commission"] == "0.00"
+    assert b["saved"] == "45.00"
+    assert b["payback"] == "150.0%"  # 45.00 / 30.00
+
+
+def test_card_benefit_edge_cases(client, authed):
+    """无挂卡订单 -> benefit 为 None；抽成率 0 不产生 NaN；卡成本 0 -> 回本为 None。"""
+    zero_platform = make_platform(client, authed, name="零抽成平台", commission_rate="0")
+    free_card = make_card(client, authed, zero_platform["id"], "2026-03-01", "2026-03-31")  # 成本 0
+    make_shift(client, authed, "2026-03-05", start="20:00", end="02:00")
+    make_order(client, authed, "2026-03-05", zero_platform["id"], accepted_time="21:00",
+               amount="80.00", received_amount="80.00", card_id=free_card["id"])
+
+    got = client.get(f"{CARD_API}/{free_card['id']}").json()["data"]
+    b = got["benefit"]
+    assert b["order_count"] == 1
+    assert b["expected_commission"] == "0.00"
+    assert b["paid_commission"] == "0.00"
+    assert b["saved"] == "0.00"
+    assert b["payback"] is None
+
+    empty_card = make_card(client, authed, zero_platform["id"], "2026-04-01", "2026-04-30")
+    assert client.get(f"{CARD_API}/{empty_card['id']}").json()["data"]["benefit"] is None
 
 
 # ----------------------------------------------------------------- 卡片 ----

@@ -58,6 +58,32 @@ def test_duplicate_name_rejected_then_allowed_after_delete(client, authed):
     assert recreated.status_code == 200  # 部分唯一索引忽略已软删除的行
 
 
+def test_alias_uniqueness(client, authed):
+    """别名在存活行之间唯一；空别名可重复；软删除后别名可复用。"""
+    make_platform(client, authed, name="平台甲", alias="jia")
+    dup = client.post("/api/v1/platforms", json={"name": "平台乙", "alias": "jia"},
+                      headers={"X-CSRF-Token": authed})
+    assert dup.status_code == 409
+    assert dup.json()["error"] == "平台别名已存在"
+
+    # 更新为他人别名同样被拒
+    other = make_platform(client, authed, name="平台丙", alias="bing")
+    clash = client.patch(f"/api/v1/platforms/{other['id']}", json={"alias": "jia"},
+                         headers={"X-CSRF-Token": authed})
+    assert clash.status_code == 409
+
+    # 空别名不参与唯一性
+    make_platform(client, authed, name="平台丁")
+    make_platform(client, authed, name="平台戊")
+
+    # 软删除后别名可以复用
+    first = client.get("/api/v1/platforms?kw=平台甲").json()["data"]["items"][0]
+    client.delete(f"/api/v1/platforms/{first['id']}?confirm=true", headers={"X-CSRF-Token": authed})
+    reused = client.post("/api/v1/platforms", json={"name": "平台己", "alias": "jia"},
+                         headers={"X-CSRF-Token": authed})
+    assert reused.status_code == 200
+
+
 def test_validation_errors(client, authed):
     assert client.post("/api/v1/platforms", json={"name": ""}, headers={"X-CSRF-Token": authed}).status_code == 400
     assert client.post("/api/v1/platforms", json={"name": "x" * 65},

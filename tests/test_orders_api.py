@@ -139,6 +139,80 @@ def test_duplicate_detection_requires_confirmation(client, authed):
     )
     assert other_time.status_code == 200
 
+    # 同班次、同平台、同接单时间但金额不同：真实场景存在，不判重复
+    diff_amount = client.post(
+        "/api/v1/orders",
+        json={"shift_date": "2026-01-20", "platform_id": enabled["id"],
+              "accepted_time": "21:00", "amount": "88.00"},
+        headers={"X-CSRF-Token": authed},
+    )
+    assert diff_amount.status_code == 200
+
+
+def test_rebate_and_platform_fee_fields(client, authed):
+    """返利 / 单笔抽成可写可读可清空；审计记录前后值。"""
+    platform = make_platform(client, authed, name="返利平台")
+    make_shift(client, authed, "2026-03-01", start="20:00", end="02:00")
+    created = make_order(client, authed, "2026-03-01", platform["id"],
+                         accepted_time="21:00", amount="50.00", received_amount="47.00",
+                         rebate_amount="7.48", platform_fee_amount="3.20")
+    assert created["rebate_amount"] == "7.48"
+    assert created["platform_fee_amount"] == "3.20"
+
+    # 缺省（不传）时为 NULL，且不影响旧客户端
+    plain = make_order(client, authed, "2026-03-01", platform["id"], accepted_time="22:00",
+                       amount="30.00")
+    assert plain["rebate_amount"] is None
+    assert plain["platform_fee_amount"] is None
+
+    # PATCH 更新与清空
+    patched = client.patch(f"/api/v1/orders/{created['id']}",
+                           json={"rebate_amount": "8.00"},
+                           headers={"X-CSRF-Token": authed})
+    assert patched.json()["data"]["rebate_amount"] == "8.00"
+    assert patched.json()["data"]["platform_fee_amount"] == "3.20"  # 未传保持不变
+    cleared = client.patch(f"/api/v1/orders/{created['id']}",
+                           json={"rebate_amount": None},
+                           headers={"X-CSRF-Token": authed})
+    assert cleared.json()["data"]["rebate_amount"] is None
+
+    # 负数被拒绝
+    bad = client.patch(f"/api/v1/orders/{created['id']}",
+                       json={"platform_fee_amount": "-1"},
+                       headers={"X-CSRF-Token": authed})
+    assert bad.status_code == 400
+
+    # 整班批量录入同样接受这两个字段
+    batch = client.post("/api/v1/orders/batch",
+                        json={"shift_date": "2026-03-01", "items": [
+                            {"platform_id": platform["id"], "accepted_time": "23:00",
+                             "amount": "60.00", "rebate_amount": "1.50"},
+                        ]},
+                        headers={"X-CSRF-Token": authed})
+    assert batch.status_code == 200
+    item = batch.json()["data"]["items"][0]
+    assert item["rebate_amount"] == "1.50"
+    assert item["platform_fee_amount"] is None
+
+
+def test_rebate_fee_in_monthly_by_platform(client, authed):
+    """月报按平台分解展示返利与单笔抽成合计；均不改变净入口径。"""
+    platform = make_platform(client, authed, name="抽成平台")
+    make_shift(client, authed, "2026-03-05", start="20:00", end="02:00")
+    make_order(client, authed, "2026-03-05", platform["id"], accepted_time="20:30",
+               amount="50.00", received_amount="47.00", rebate_amount="7.48",
+               platform_fee_amount="3.20")
+    make_order(client, authed, "2026-03-05", platform["id"], accepted_time="21:30",
+               amount="30.00", received_amount="30.00", platform_fee_amount="1.80")
+
+    data = client.get("/api/v1/reports/monthly?month=2026-03").json()["data"]
+    row = data["by_platform"][0]
+    assert row["rebate"] == "7.48"
+    assert row["platform_fee"] == "5.00"
+    # 净入不受返利/抽成影响：75.00 − 0 支出 − 0 卡成本
+    assert data["summary"]["received"] == "77.00"
+    assert data["summary"]["net"] == "77.00"
+
 
 def test_patch_update_and_duplicate_check_on_update(client, authed):
     enabled, _ = _prepare(client, authed)

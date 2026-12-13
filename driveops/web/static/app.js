@@ -96,11 +96,30 @@
     });
   }
 
-  function resetForm(form) {
-    form.reset();
+  // 卡片编辑抽屉：拉取本卡收益估算（GET /api/v1/cards/{id} 的 benefit 字段）。
+  function fillCardBenefit(cardId) {
+    var box = $("#card-benefit");
+    if (!box) return;
+    box.hidden = true;
+    if (!cardId) return;
+    api("GET", "/api/v1/cards/" + cardId).then(function (data) {
+      var b = data && data.benefit;
+      if (!b) return; // 无已结清挂卡订单：不显示收益区块
+      $("#card-benefit-rows").textContent = b.order_count;
+      $("#card-benefit-expected").textContent = b.expected_commission;
+      $("#card-benefit-paid").textContent = b.paid_commission;
+      $("#card-benefit-saved").textContent = b.saved;
+      $("#card-benefit-payback").textContent = b.payback === null ? "—" : b.payback;
+      box.hidden = false;
+    }).catch(function () { /* 收益加载失败不打断编辑流程 */ });
+  }
+
+  function resetForm(form) {    form.reset();
     $all("input[type=hidden]", form).forEach(function (i) { i.value = ""; });
     var dup = $("#order-dup-warning");
     if (dup) { dup.hidden = true; }
+    var benefit = $("#card-benefit");
+    if (benefit) benefit.hidden = true;
     var drawer = form.closest(".drawer");
     if (drawer) {
       var title = drawer.querySelector(".drawer-head span");
@@ -140,6 +159,8 @@
       $("#order-completed").value = payload.completed_time || "";
       $("#order-amount").value = payload.amount;
       $("#order-received").value = payload.received_amount || "";
+      $("#order-rebate").value = payload.rebate_amount || "";
+      $("#order-fee").value = payload.platform_fee_amount || "";
       $("#order-card").value = payload.card_id || "";
       $("#order-note").value = payload.note || "";
       var dup = $("#order-dup-warning");
@@ -167,6 +188,7 @@
       $("#card-cost").value = payload.cost || "";
       $("#card-limit").value = payload.usage_limit === null ? "" : payload.usage_limit;
       $("#card-note").value = payload.note || "";
+      fillCardBenefit(payload.id);
     } else if (form.id === "card-type-form") {
       $("#card-type-id").value = payload.id;
       $("#card-type-name").value = payload.name;
@@ -555,6 +577,8 @@
       e.preventDefault();
       var id = $("#order-id").value;
       var received = $("#order-received").value.trim();
+      var rebate = $("#order-rebate").value.trim();
+      var fee = $("#order-fee").value.trim();
       var body = {
         shift_date: $("#order-shift").value,
         platform_id: parseInt($("#order-platform").value, 10),
@@ -562,6 +586,8 @@
         completed_time: $("#order-completed").value || null,
         amount: $("#order-amount").value.trim(),
         received_amount: received === "" ? null : received,
+        rebate_amount: rebate === "" ? null : rebate,
+        platform_fee_amount: fee === "" ? null : fee,
         card_id: $("#order-card").value ? parseInt($("#order-card").value, 10) : null,
         note: $("#order-note").value.trim()
       };
@@ -593,6 +619,8 @@
         $("#order-completed").value = item.completed_time || "";
         $("#order-amount").value = item.amount;
         $("#order-received").value = "";
+        $("#order-rebate").value = item.rebate_amount || "";
+        $("#order-fee").value = item.platform_fee_amount || "";
         $("#order-card").value = item.card_id || "";
         $("#order-note").value = item.note || "";
         var received = $("#order-received");
@@ -866,7 +894,10 @@
 
     tokenForm.addEventListener("submit", function (e) {
       e.preventDefault();
-      api("POST", "/api/v1/tokens", { name: $("#token-name").value.trim() })
+      api("POST", "/api/v1/tokens", {
+        name: $("#token-name").value.trim(),
+        scope: $("#token-scope") ? $("#token-scope").value : "read"
+      })
         .then(function (item) {
           tokenForm.reset();
           var pre = $("#token-plaintext");

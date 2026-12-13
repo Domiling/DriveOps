@@ -19,7 +19,7 @@ from starlette.background import BackgroundTask
 from .. import audit, i18n
 from ..errors import ApiError
 from ..services import backup as backup_service
-from .deps import get_db, require_user
+from .deps import get_db, require_user, require_write
 from .response import ok
 
 router = APIRouter(prefix="/api/v1/backup", tags=["backup"])
@@ -61,7 +61,7 @@ def export_backup(
 async def import_backup(
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
     confirm: bool = Query(default=False),
 ) -> dict:
     if not confirm:

@@ -62,6 +62,11 @@
   <form id="token-form" class="stack token-create">
     <label>{{ t('accounts.token_name_label') }}
       <input type="text" id="token-name" required maxlength="64"></label>
+    <label>{{ t('accounts.token_scope_label') }}
+      <select id="token-scope">
+        <option value="read">{{ t('accounts.token_scope_read') }}</option>
+        <option value="write">{{ t('accounts.token_scope_write') }}</option>
+      </select></label>
     <div class="form-actions">
       <button type="submit" class="btn primary">{{ t('accounts.token_create') }}</button>
     </div>
@@ -74,6 +79,7 @@
         <tr>
           <th>{{ t('accounts.token_name') }}</th>
           <th>{{ t('accounts.token_prefix') }}</th>
+          <th>{{ t('accounts.token_scope') }}</th>
           <th>{{ t('accounts.token_created') }}</th>
           <th>{{ t('accounts.token_last_used') }}</th>
           <th>{{ t('accounts.token_status') }}</th>
@@ -85,6 +91,7 @@
         <tr>
           <td class="strong">{{ item.name }}</td>
           <td><code>{{ item.prefix }}…</code></td>
+          <td>{{ t('accounts.token_scope_read') if item.scope == 'read' else t('accounts.token_scope_write') }}</td>
           <td class="nowrap">{{ item.created_at }}</td>
           <td class="nowrap">{{ item.last_used_at or t('accounts.token_never') }}</td>
           <td>

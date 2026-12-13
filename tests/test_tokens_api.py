@@ -46,10 +46,58 @@ def test_token_validation(client, authed):
     extra = client.post("/api/v1/tokens", json={"name": "t", "bogus": 1},
                         headers={"X-CSRF-Token": authed})
     assert extra.status_code == 400
+    # scope 只接受 read / write
+    assert client.post("/api/v1/tokens", json={"name": "t", "scope": "admin"},
+                       headers={"X-CSRF-Token": authed}).status_code == 400
+
+
+def test_token_scope_enforced(client, authed):
+    """只读令牌 GET 200 / 写 403；可写令牌两者皆通；审计可见范围。"""
+    read_token = _create_token(client, authed, name="只读脚本")  # 默认 read
+    assert read_token["scope"] == "read"
+    write_token = client.post("/api/v1/tokens", json={"name": "写入脚本", "scope": "write"},
+                              headers={"X-CSRF-Token": authed}).json()["data"]
+    assert write_token["scope"] == "write"
+
+    read_headers = {"X-API-Token": read_token["token"]}
+    write_headers = {"X-API-Token": write_token["token"]}
+
+    assert client.get("/api/v1/orders", headers=read_headers).status_code == 200
+    assert client.get("/api/v1/reports/monthly", headers=read_headers).status_code == 200
+    forbidden = client.post("/api/v1/orders",
+                            json={"shift_date": "2026-01-20", "platform_id": 1,
+                                  "accepted_time": "21:00", "amount": "10.00"},
+                            headers=read_headers)
+    assert forbidden.status_code == 403
+    assert client.post("/api/v1/platforms", json={"name": "越权平台"},
+                       headers=read_headers).status_code == 403
+    assert client.delete("/api/v1/platforms/1?confirm=true", headers=read_headers).status_code == 403
+
+    ok_platform = client.post("/api/v1/platforms", json={"name": "令牌可写平台"},
+                              headers=write_headers)
+    assert ok_platform.status_code == 200
+    assert client.get("/api/v1/orders", headers=write_headers).status_code == 200
+
+    # 审计能看出令牌的范围
+    row = client.get("/api/v1/tokens").json()["data"]["items"]
+    scopes = {t["name"]: t["scope"] for t in row}
+    assert scopes["只读脚本"] == "read"
+    assert scopes["写入脚本"] == "write"
+
+
+def test_token_default_scope_is_write_in_db_for_legacy_rows(client, authed, db_conn: sqlite3.Connection):
+    """迁移把存量令牌升级为 'write'（旧行为兼容）；新建默认 read。"""
+    legacy = db_conn.execute(
+        "INSERT INTO api_tokens(name, token_hash, prefix, created_at) VALUES('旧令牌', 'deadbeef', 'de', '2026-01-01')"
+    )
+    db_conn.commit()
+    row = db_conn.execute("SELECT scope FROM api_tokens WHERE id = ?", (legacy.lastrowid,)).fetchone()
+    assert row["scope"] == "write"
 
 
 def test_token_authenticates_requests(client, authed):
-    created = _create_token(client, authed, name="调用脚本")
+    created = client.post("/api/v1/tokens", json={"name": "调用脚本", "scope": "write"},
+                          headers={"X-CSRF-Token": authed}).json()["data"]
 
     me = client.get("/api/v1/auth/me", headers={"X-API-Token": created["token"]})
     assert me.status_code == 200

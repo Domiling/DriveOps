@@ -21,6 +21,7 @@
   <div class="stat-card"><div class="stat-label">{{ t('reports.flow') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.flow }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('reports.received') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.received }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('reports.expenses') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.expenses }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('reports.card_cost') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.card_cost }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('reports.net') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.net }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('reports.hourly') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.hourly if data.summary.hourly is not none else '—' }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('reports.order_count') }}</div><div class="stat-value num">{{ data.summary.order_count }}</div></div>
@@ -41,6 +42,8 @@
           <th class="num">{{ t('reports.order_count') }}</th>
           <th class="num">{{ t('reports.flow') }}</th>
           <th class="num">{{ t('reports.received') }}</th>
+          <th class="num">{{ t('reports.rebate') }}</th>
+          <th class="num">{{ t('reports.platform_fee') }}</th>
           <th class="num">{{ t('reports.unsettled') }}</th>
         </tr>
       </thead>
@@ -51,6 +54,8 @@
           <td class="num">{{ row.order_count }}</td>
           <td class="num">{{ row.flow }}</td>
           <td class="num">{{ row.received }}</td>
+          <td class="num">{{ row.rebate }}</td>
+          <td class="num">{{ row.platform_fee }}</td>
           <td class="num">{{ row.unsettled_count or '—' }}</td>
         </tr>
         {% endfor %}
@@ -140,6 +145,7 @@
           <th class="num">{{ t('reports.flow') }}</th>
           <th class="num">{{ t('reports.received') }}</th>
           <th class="num">{{ t('reports.expenses') }}</th>
+          <th class="num">{{ t('reports.card_cost') }}</th>
           <th class="num">{{ t('reports.net') }}</th>
           <th class="num">{{ t('reports.hourly') }}</th>
         </tr>
@@ -154,6 +160,7 @@
           <td class="num">{{ m.flow }}</td>
           <td class="num">{{ m.received }}</td>
           <td class="num">{{ m.expenses }}</td>
+          <td class="num">{{ m.card_cost }}</td>
           <td class="num">{{ m.net }}</td>
           <td class="num">{{ m.hourly or '—' }}</td>
         </tr>
@@ -168,6 +175,7 @@
           <td class="num">{{ data.totals.flow }}</td>
           <td class="num">{{ data.totals.received }}</td>
           <td class="num">{{ data.totals.expenses }}</td>
+          <td class="num">{{ data.totals.card_cost }}</td>
           <td class="num">{{ data.totals.net }}</td>
           <td class="num">{{ data.totals.hourly or '—' }}</td>
         </tr>

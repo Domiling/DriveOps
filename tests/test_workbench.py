@@ -54,6 +54,25 @@ def test_workbench_expenses_and_net(client, cfg, authed):
     assert data["month_net"] == "61.50"  # 80.00 - 18.50
 
 
+def test_workbench_card_cost_and_net(client, cfg, authed):
+    """净入 = 到账 − 支出 − 卡成本；卡成本按购买日期归属本月窗口。"""
+    from datetime import timedelta
+
+    platform = make_platform(client, authed)
+    shift = make_shift(client, authed, cfg.today_local().isoformat())
+    make_order(client, authed, shift["work_date"], platform["id"], received_amount="100.00")
+
+    today = cfg.today_local().isoformat()
+    make_card(client, authed, platform["id"], today, today, cost="298.00")
+    # 下个月才购买的卡不计入本月
+    first_of_next = (cfg.today_local().replace(day=28) + timedelta(days=7)).replace(day=1).isoformat()
+    make_card(client, authed, platform["id"], first_of_next, first_of_next, cost="9.00")
+
+    data = workbench(db.connect(cfg), cfg)
+    assert data["month_card_cost"] == "298.00"
+    assert data["month_net"] == "-198.00"  # 100.00 - 0 - 298.00
+
+
 def test_workbench_expiring_cards(client, cfg, authed):
     conn = db.connect(cfg)
     try:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from .. import audit, db, i18n, money
 from ..errors import ApiError
@@ -20,6 +21,7 @@ from ..money import format_minor
 from ..timeutil import parse_date_str, utc_now_iso
 
 NOTE_MAX = 200
+BENEFIT_DECIMALS = 2  # 卡页收益区块统一按两位小数展示（与卡片成本一致）
 
 
 def escape_like(value: str) -> str:
@@ -75,8 +77,53 @@ def _find_live(conn: sqlite3.Connection, card_id: int) -> dict:
     return row
 
 
+def _benefit(conn: sqlite3.Connection, card_id: int, cost_minor: int) -> dict | None:
+    """本卡收益估算（口径见 README「统计口径」）。
+
+    只统计存活且**已结清**的挂卡订单（received_minor 非空）：
+    - 应得佣金 = Σ(流水金额 × 该单所属平台的抽成率)；
+    - 实付佣金 = Σ(流水金额 − 到账金额)；
+    - 省下 = 应得 − 实付；回本进度 = 省下 ÷ 卡成本（卡成本为 0 时为 None）。
+    挂卡订单为空或没有已结清订单时返回 None。全程 Decimal / 整数运算，
+    绝不使用 float。
+    """
+    rows = db.rows(
+        conn.execute(
+            "SELECT o.amount_minor, o.received_minor, p.commission_rate"
+            " FROM orders o JOIN platforms p ON p.id = o.platform_id"
+            " WHERE o.card_id = ? AND o.deleted_at IS NULL AND o.received_minor IS NOT NULL",
+            (card_id,),
+        )
+    )
+    if not rows:
+        return None
+
+    expected = Decimal(0)
+    for r in rows:
+        expected += Decimal(r["amount_minor"]) * Decimal(r["commission_rate"]) / Decimal(100)
+    expected_minor = int(expected.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    paid_minor = sum(r["amount_minor"] - r["received_minor"] for r in rows)
+    saved_minor = expected_minor - paid_minor
+    payback = None
+    if cost_minor > 0:
+        pct = (Decimal(saved_minor) / Decimal(cost_minor) * 100).quantize(
+            Decimal("0.1"), rounding=ROUND_HALF_UP
+        )
+        payback = f"{pct}%"
+    return {
+        "order_count": len(rows),
+        "expected_commission": format_minor(expected_minor, BENEFIT_DECIMALS),
+        "paid_commission": format_minor(paid_minor, BENEFIT_DECIMALS),
+        "saved": format_minor(saved_minor, BENEFIT_DECIMALS),
+        "payback": payback,
+    }
+
+
 def get(conn: sqlite3.Connection, card_id: int) -> dict:
-    return _present(_find_live(conn, card_id))
+    row = _find_live(conn, card_id)
+    data = _present(row)
+    data["benefit"] = _benefit(conn, card_id, row["cost_minor"])
+    return data
 
 
 def list_cards(
@@ -170,6 +217,19 @@ def list_options(conn: sqlite3.Connection, limit: int = 200) -> list[dict]:
         }
         for r in rows
     ]
+
+
+def sum_cost_range(conn: sqlite3.Connection, date_from: str, date_to: str) -> int:
+    """指定含首尾日期范围内的免佣卡成本合计（按购买日期归属，仅存活卡）。
+
+    供工作台与报表的净入口径使用；与报表服务的口径保持一致。
+    """
+    row = conn.execute(
+        "SELECT COALESCE(SUM(cost_minor), 0) AS n FROM cards"
+        " WHERE deleted_at IS NULL AND purchased_date >= ? AND purchased_date <= ?",
+        (date_from, date_to),
+    ).fetchone()
+    return row["n"]
 
 
 def _validate_platform(conn: sqlite3.Connection, platform_id: object, *, require_enabled: bool) -> dict:

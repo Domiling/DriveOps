@@ -5,7 +5,8 @@
 - 在线时长：班次时长之和（出门 -> 到家，跨午夜可识别）。
 - 时薪：本月到账合计 ÷ 本月在线小时数。
 - 本月支出：occurred_date 落在本月的存活支出之和。
-- 净入：本月到账合计 - 本月支出合计。
+- 本月卡成本：purchased_date 落在本月的存活免佣卡成本之和。
+- 净入：本月到账合计 - 本月支出合计 - 本月卡成本合计。
 - 临期免佣卡：在警告窗口内到期的存活卡（默认 30 天，可通过 app_settings
   的 `card_expiry_warn_days` 覆盖）。
 """
@@ -90,7 +91,8 @@ def workbench(conn: sqlite3.Connection, cfg) -> dict:
     ).fetchone()["n"]
 
     month_expense_minor = expenses_service.sum_range(conn, month_from, month_to)
-    net_minor = totals["received_minor"] - month_expense_minor
+    month_card_cost_minor = cards_service.sum_cost_range(conn, month_from, month_to)
+    net_minor = totals["received_minor"] - month_expense_minor - month_card_cost_minor
 
     warn_days = card_warn_days(conn)
     expiring_cards = cards_service.list_expiring(conn, today=today, warn_days=warn_days, limit=10)
@@ -108,6 +110,7 @@ def workbench(conn: sqlite3.Connection, cfg) -> dict:
         "month_received": format_minor(totals["received_minor"], cfg.currency_decimals),
         "month_hourly": hourly,
         "month_expenses": format_minor(month_expense_minor, cfg.currency_decimals),
+        "month_card_cost": format_minor(month_card_cost_minor, cfg.currency_decimals),
         "month_net": format_minor(net_minor, cfg.currency_decimals),
         "card_warn_days": warn_days,
         "expiring_cards": expiring_cards,

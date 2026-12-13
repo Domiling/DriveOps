@@ -46,6 +46,16 @@ def require_user(user: dict | None = Depends(get_current_user)) -> dict:
     return user
 
 
+def require_write(user: dict = Depends(require_user)) -> dict:
+    """写端点依赖：会话用户始终可写；令牌调用方受其 scope 约束。
+
+    'read' 范围的令牌在所有 POST/PATCH/DELETE 端点返回 403。
+    """
+    if user.get("scope") == "read":
+        raise ApiError(403, i18n.t("err.forbidden"))
+    return user
+
+
 def set_auth_cookies(response: Response, request: Request, sid: str) -> None:
     cfg = request.app.state.config
     max_age = cfg.session_lifetime_hours * 3600

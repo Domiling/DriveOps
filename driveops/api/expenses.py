@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
 
 from ..services import expense_categories, expenses
-from .deps import get_db, require_user
+from .deps import get_db, require_user, require_write
 from .response import ok
 
 router = APIRouter(prefix="/api/v1/expenses", tags=["expenses"])
@@ -82,7 +82,7 @@ def create_expense(
     payload: ExpenseIn,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     return ok(expenses.create(conn, actor=user, cfg=request.app.state.config,
                               data=payload.model_dump(),
@@ -95,7 +95,7 @@ def update_expense(
     payload: ExpensePatch,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     fields = payload.model_dump(exclude_unset=True)
     return ok(expenses.update(conn, actor=user, cfg=request.app.state.config, expense_id=expense_id,
@@ -107,7 +107,7 @@ def delete_expense(
     expense_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
     confirm: bool = Query(default=False),
 ) -> dict:
     return ok(expenses.delete(conn, actor=user, expense_id=expense_id, confirm=confirm,
@@ -141,7 +141,7 @@ def create_expense_category(
     payload: ExpenseCategoryIn,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     return ok(expense_categories.create(conn, actor=user, data=payload.model_dump(),
                                         ip=request.client.host if request.client else ""))
@@ -153,7 +153,7 @@ def update_expense_category(
     payload: ExpenseCategoryPatch,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     fields = payload.model_dump(exclude_unset=True)
     return ok(expense_categories.update(conn, actor=user, category_id=category_id, fields=fields,
@@ -165,7 +165,7 @@ def delete_expense_category(
     category_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
     confirm: bool = Query(default=False),
 ) -> dict:
     return ok(expense_categories.delete(conn, actor=user, category_id=category_id, confirm=confirm,

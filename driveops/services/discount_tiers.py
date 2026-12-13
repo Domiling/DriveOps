@@ -1,7 +1,8 @@
 """折扣档字典 CRUD（全部用户可配置，代码中无硬编码常量）。
 
 档位的 `rate` 以规范化文本形式存储的小数（如 "0.90"）。该列在已冻结的
-0001 迁移中已存在；本服务只负责校验用户输入落在 (0, 1] 区间且最多两位小数。
+0001 迁移中已存在；本服务只负责校验用户输入落在 [0, 1] 区间且最多两位
+小数（0 表示佣金全免）。
 """
 
 from __future__ import annotations
@@ -41,7 +42,10 @@ def _validate_text(value: object, field: str, limit: int = FIELD_MAX) -> str:
 
 
 def parse_discount_rate(value: object) -> str:
-    """解析折扣率为规范化文本；空输入视为 1（不打折）。"""
+    """解析折扣率为规范化文本；空输入视为 1（不打折）。
+
+    区间为 [0, 1]：0 表示佣金全免（无折扣档语义上的「免费」），1 表示不打折。
+    """
     if value is None or (isinstance(value, str) and not value.strip()):
         return "1"
     if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
@@ -50,7 +54,7 @@ def parse_discount_rate(value: object) -> str:
     if not _RATE_RE.fullmatch(text):
         raise ApiError(400, i18n.t("err.tier_rate"))
     dec = Decimal(text)
-    if dec <= 0 or dec > 1:
+    if dec < 0 or dec > 1:
         raise ApiError(400, i18n.t("err.tier_rate"))
     return money.canonical_decimal(dec)
 

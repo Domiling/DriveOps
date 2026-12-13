@@ -3,6 +3,8 @@
 令牌通过 X-API-Token 请求头为脚本做身份认证。规则（README 安全设计）：
 - 明文令牌仅在创建时返回一次；只存储其 SHA-256 哈希，另存一个简短的展示前缀。
 - 撤销与删除均为软操作（revoked_at / deleted_at），保证审计轨迹与历史可解析。
+- 令牌分只读（scope='read'）与可写（'write'）两种范围；存量令牌在迁移中
+  按 'write' 兼容升级，新令牌默认 'read'。
 - 令牌请求不走 Cookie：不适用 CSRF 规则。
 """
 
@@ -15,6 +17,7 @@ from ..errors import ApiError
 from ..timeutil import utc_now_iso
 
 NAME_MAX = 64
+SCOPES = ("read", "write")
 
 
 def _validate_name(name: object) -> str:
@@ -31,6 +34,7 @@ def _present(row: dict) -> dict:
         "id": row["id"],
         "name": row["name"],
         "prefix": row["prefix"],
+        "scope": row["scope"],
         "created_at": row["created_at"],
         "last_used_at": row["last_used_at"],
         "revoked_at": row["revoked_at"],
@@ -61,19 +65,22 @@ def list_tokens(conn: sqlite3.Connection, *, limit: int = 100, offset: int = 0) 
 
 def create(conn: sqlite3.Connection, *, actor: dict | None, data: dict, ip: str = "") -> dict:
     name = _validate_name(data.get("name"))
+    scope = data.get("scope", "read")
+    if scope not in SCOPES:
+        raise ApiError(400, i18n.t("err.validation", detail="scope"))
     plaintext, token_hash, prefix = security.new_api_token()
     now = utc_now_iso()
     with db.tx(conn):
         cursor = conn.execute(
-            "INSERT INTO api_tokens(name, token_hash, prefix, created_at) VALUES(?, ?, ?, ?)",
-            (name, token_hash, prefix, now),
+            "INSERT INTO api_tokens(name, token_hash, prefix, scope, created_at) VALUES(?, ?, ?, ?, ?)",
+            (name, token_hash, prefix, scope, now),
         )
         token_id = cursor.lastrowid
 
     row = _get_live(conn, token_id)
     # 明文令牌绝不进入审计日志或任何持久化快照。
     audit.record(conn, actor=actor, action="token.create", entity_type="token", entity_id=token_id,
-                 after={"name": name, "prefix": prefix}, ip=ip)
+                 after={"name": name, "prefix": prefix, "scope": scope}, ip=ip)
     return {**_present(row), "token": plaintext}
 
 
@@ -125,5 +132,7 @@ def authenticate(conn: sqlite3.Connection, raw_token: object) -> dict | None:
         "username": f"token:{row['name']}"[:64],
         "display_name": row["name"],
         "is_admin": True,
+        # 令牌的读写范围：'read' 令牌被 require_write 依赖拒于所有写端点。
+        "scope": row["scope"],
         "created_at": row["created_at"],
     }

@@ -34,14 +34,16 @@ def test_migrations_apply_and_are_idempotent(tmp_path):
         ran_first = migrations.run_migrations(conn)
         ran_second = migrations.run_migrations(conn)
 
-        assert ran_first == ["0001_core", "0002_expenses"]
+        assert ran_first == ["0001_core", "0002_expenses", "0003_platform_alias_unique",
+                             "0004_order_rebate_fee", "0005_token_scope"]
         assert ran_second == []  # 重复执行不得重复应用或报错
 
         tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert EXPECTED_TABLES <= tables
 
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations")]
-        assert versions == ["0001_core", "0002_expenses"]
+        assert versions == ["0001_core", "0002_expenses", "0003_platform_alias_unique",
+                            "0004_order_rebate_fee", "0005_token_scope"]
 
         # 数据库文件启用 WAL 模式
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
@@ -59,7 +61,8 @@ def test_second_app_boot_is_safe(tmp_path):
     conn = db.connect(cfg)
     try:
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations")]
-        assert versions == ["0001_core", "0002_expenses"]
+        assert versions == ["0001_core", "0002_expenses", "0003_platform_alias_unique",
+                            "0004_order_rebate_fee", "0005_token_scope"]
     finally:
         conn.close()
 

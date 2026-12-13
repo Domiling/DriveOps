@@ -4,8 +4,8 @@
 - 订单必须引用存活的班次与平台。
 - 已停用平台不能用于新建订单或重新指派平台；历史订单无论哪种情况都保留其关联。
 - 订单状态由数据推导：received_amount IS NULL 即为"未结算"。
-- 重复检测：同一班次 + 平台 + 接单时间。除非调用方明确确认（人工确认），
-  否则返回带明细的 409。
+- 重复检测：同一班次 + 平台 + 接单时间 + 流水金额。除非调用方明确确认
+  （人工确认），否则返回带明细的 409。
 - 整班批量录入：先校验全部行，任何一行无效即中止整批，因此一个班次的订单
   在一个事务里全有或全无地写入。批内冲突（同平台 + 同接单时间）一律拒绝，
   因为两行对用户均可见。
@@ -45,6 +45,10 @@ def _present(row: dict) -> dict:
         "completed_time": row["completed_time"],
         "amount": format_minor(row["amount_minor"]),
         "received_amount": None if received is None else format_minor(received),
+        "rebate_amount": None if row["rebate_minor"] is None else format_minor(row["rebate_minor"]),
+        "platform_fee_amount": (
+            None if row["platform_fee_minor"] is None else format_minor(row["platform_fee_minor"])
+        ),
         "status": "settled" if received is not None else "unsettled",
         "note": row["note"],
         "created_at": row["created_at"],
@@ -214,14 +218,29 @@ def _parse_money_fields(data: dict, *, decimals: int, require_amount: bool) -> t
     return amount_minor, received_minor
 
 
+def _parse_optional_money(data: dict, key: str, *, decimals: int, field: str) -> int | None:
+    """解析可空金额字段；缺省 / 空串 / null 统一为 None（不设置或清空）。"""
+    value = data.get(key)
+    if value is None or value == "":
+        return None
+    return money.to_minor(money.parse_amount(value, decimals, field=field), decimals)
+
+
 def find_duplicates(
-    conn: sqlite3.Connection, *, shift_id: int, platform_id: int, accepted_time: str, exclude_id: int | None
+    conn: sqlite3.Connection, *, shift_id: int, platform_id: int, accepted_time: str,
+    amount_minor: int, exclude_id: int | None
 ) -> list[dict]:
+    """重复判定键：班次 + 平台 + 接单时间 + 流水金额。
+
+    同一分钟内同平台的两笔不同金额订单是真实场景（快车/拼车等），不应误判；
+    四要素全部相同才视为疑似重复。
+    """
     sql = f"""
     SELECT o.id, o.accepted_time, o.amount_minor, s.work_date AS shift_date, p.name AS platform_name
     {_BASE_FROM} WHERE o.deleted_at IS NULL AND o.shift_id = ? AND o.platform_id = ? AND o.accepted_time = ?
+    AND o.amount_minor = ?
     """
-    params: list = [shift_id, platform_id, accepted_time]
+    params: list = [shift_id, platform_id, accepted_time, amount_minor]
     if exclude_id is not None:
         sql += " AND o.id != ?"
         params.append(exclude_id)
@@ -261,6 +280,10 @@ def _validate_new_order(conn: sqlite3.Connection, cfg, shift: dict, data: dict) 
     )
 
     amount_minor, received_minor = _parse_money_fields(data, decimals=cfg.currency_decimals, require_amount=True)
+    rebate_minor = _parse_optional_money(data, "rebate_amount", decimals=cfg.currency_decimals, field="返利金额")
+    platform_fee_minor = _parse_optional_money(
+        data, "platform_fee_amount", decimals=cfg.currency_decimals, field="单笔抽成"
+    )
 
     note = data.get("note") or ""
     if not isinstance(note, str) or len(note.strip()) > NOTE_MAX:
@@ -274,14 +297,16 @@ def _validate_new_order(conn: sqlite3.Connection, cfg, shift: dict, data: dict) 
         "completed_time": completed_raw or None,
         "amount_minor": amount_minor,
         "received_minor": received_minor,
+        "rebate_minor": rebate_minor,
+        "platform_fee_minor": platform_fee_minor,
         "note": note,
     }
 
 
 _INSERT_SQL = (
     "INSERT INTO orders(shift_id, platform_id, card_id, accepted_time, completed_time,"
-    " amount_minor, received_minor, note, created_at, updated_at)"
-    " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    " amount_minor, received_minor, rebate_minor, platform_fee_minor, note, created_at, updated_at)"
+    " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
 
 
@@ -296,6 +321,7 @@ def create(
         shift_id=shift["id"],
         platform_id=values["platform_id"],
         accepted_time=values["accepted_time"],
+        amount_minor=values["amount_minor"],
         exclude_id=None,
     )
     confirm = data.get("confirm_duplicate") is True
@@ -309,6 +335,7 @@ def create(
                 _INSERT_SQL,
                 (shift["id"], values["platform_id"], values["card_id"], values["accepted_time"],
                  values["completed_time"], values["amount_minor"], values["received_minor"],
+                 values["rebate_minor"], values["platform_fee_minor"],
                  values["note"], now, now),
             )
             new_id = cursor.lastrowid
@@ -354,11 +381,11 @@ def create_batch(
         values["_confirm"] = item.get("confirm_duplicate") is True
         validated.append(values)
 
-    # 批内冲突（同平台 + 同接单时间）一律拒绝：
-    # 两行对用户均可见，不存在需要确认的情形。
-    seen: dict[tuple[int, str], int] = {}
+    # 批内冲突（同平台 + 同接单时间 + 同金额）一律拒绝：
+    # 两行对用户均可见且无法区分，不存在需要确认的情形。
+    seen: dict[tuple[int, str, int], int] = {}
     for idx, values in enumerate(validated, start=1):
-        key = (values["platform_id"], values["accepted_time"])
+        key = (values["platform_id"], values["accepted_time"], values["amount_minor"])
         if key in seen:
             raise ApiError(400, i18n.t("err.batch_dup_rows", a=seen[key], b=idx))
         seen[key] = idx
@@ -370,6 +397,7 @@ def create_batch(
             shift_id=shift["id"],
             platform_id=values["platform_id"],
             accepted_time=values["accepted_time"],
+            amount_minor=values["amount_minor"],
             exclude_id=None,
         )
         if conflicts and not values["_confirm"]:
@@ -385,6 +413,7 @@ def create_batch(
                     _INSERT_SQL,
                     (shift["id"], values["platform_id"], values["card_id"], values["accepted_time"],
                      values["completed_time"], values["amount_minor"], values["received_minor"],
+                     values["rebate_minor"], values["platform_fee_minor"],
                      values["note"], now, now),
                 )
                 new_ids.append(cursor.lastrowid)
@@ -392,9 +421,10 @@ def create_batch(
         raise ApiError(400, i18n.t("err.conflict")) from exc
 
     created = [get(conn, new_id) for new_id in new_ids]
-    for order in created:
+    for order, values in zip(created, validated):
+        # 审计里保留「是否人工确认重复」，便于事后区分真确认与误写。
         audit.record(conn, actor=actor, action="order.create", entity_type="order",
-                     entity_id=order["id"], after=order, ip=ip)
+                     entity_id=order["id"], after={**order, "confirm_duplicate": values["_confirm"]}, ip=ip)
     return {"shift_date": shift_date, "created": len(created), "items": created}
 
 
@@ -428,6 +458,18 @@ def update(conn: sqlite3.Connection, *, actor: dict | None, cfg, order_id: int, 
     if "received_amount" not in fields:
         received_minor = row["received_minor"]
 
+    # 返利 / 单笔抽成：出现在 fields 中即生效（null / 空串表示清空）。
+    if "rebate_amount" in fields:
+        rebate_minor = _parse_optional_money(fields, "rebate_amount", decimals=cfg.currency_decimals, field="返利金额")
+    else:
+        rebate_minor = row["rebate_minor"]
+    if "platform_fee_amount" in fields:
+        platform_fee_minor = _parse_optional_money(
+            fields, "platform_fee_amount", decimals=cfg.currency_decimals, field="单笔抽成"
+        )
+    else:
+        platform_fee_minor = row["platform_fee_minor"]
+
     note = row["note"]
     if "note" in fields:
         note = fields.get("note") or ""
@@ -435,12 +477,13 @@ def update(conn: sqlite3.Connection, *, actor: dict | None, cfg, order_id: int, 
             raise ApiError(400, i18n.t("err.field_too_long", field="备注", n=NOTE_MAX))
         note = note.strip()
 
-    if shift_changed or platform_changed or accepted_changed:
+    if shift_changed or platform_changed or accepted_changed or "amount" in fields:
         conflicts = find_duplicates(
             conn,
             shift_id=shift["id"],
             platform_id=platform["id"],
             accepted_time=accepted_raw,
+            amount_minor=amount_minor,
             exclude_id=order_id,
         )
         if conflicts and fields.get("confirm_duplicate") is not True:
@@ -450,9 +493,11 @@ def update(conn: sqlite3.Connection, *, actor: dict | None, cfg, order_id: int, 
     with db.tx(conn):
         conn.execute(
             "UPDATE orders SET shift_id = ?, platform_id = ?, card_id = ?, accepted_time = ?, completed_time = ?,"
-            " amount_minor = ?, received_minor = ?, note = ?, updated_at = ? WHERE id = ?",
+            " amount_minor = ?, received_minor = ?, rebate_minor = ?, platform_fee_minor = ?, note = ?,"
+            " updated_at = ? WHERE id = ?",
             (shift["id"], platform["id"], card_id, accepted_raw, completed_raw,
-             amount_minor, received_minor, note, utc_now_iso(), order_id),
+             amount_minor, received_minor, rebate_minor, platform_fee_minor, note,
+             utc_now_iso(), order_id),
         )
 
     after = get(conn, order_id)

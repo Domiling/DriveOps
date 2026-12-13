@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
 
 from ..services import card_types, cards, discount_tiers
-from .deps import get_db, require_user
+from .deps import get_db, require_user, require_write
 from .response import ok
 
 router = APIRouter(prefix="/api/v1/cards", tags=["cards"])
@@ -105,7 +105,7 @@ def create_card(
     payload: CardIn,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     return ok(cards.create(conn, actor=user, data=payload.model_dump(),
                            ip=request.client.host if request.client else ""))
@@ -117,7 +117,7 @@ def update_card(
     payload: CardPatch,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     fields = payload.model_dump(exclude_unset=True)
     return ok(cards.update(conn, actor=user, card_id=card_id, fields=fields,
@@ -129,7 +129,7 @@ def delete_card(
     card_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
     confirm: bool = Query(default=False),
 ) -> dict:
     return ok(cards.delete(conn, actor=user, card_id=card_id, confirm=confirm,
@@ -163,7 +163,7 @@ def create_card_type(
     payload: CardTypeIn,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     return ok(card_types.create(conn, actor=user, data=payload.model_dump(),
                                 ip=request.client.host if request.client else ""))
@@ -175,7 +175,7 @@ def update_card_type(
     payload: CardTypePatch,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     fields = payload.model_dump(exclude_unset=True)
     return ok(card_types.update(conn, actor=user, card_type_id=card_type_id, fields=fields,
@@ -187,7 +187,7 @@ def delete_card_type(
     card_type_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
     confirm: bool = Query(default=False),
 ) -> dict:
     return ok(card_types.delete(conn, actor=user, card_type_id=card_type_id, confirm=confirm,
@@ -221,7 +221,7 @@ def create_discount_tier(
     payload: DiscountTierIn,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     return ok(discount_tiers.create(conn, actor=user, data=payload.model_dump(),
                                     ip=request.client.host if request.client else ""))
@@ -233,7 +233,7 @@ def update_discount_tier(
     payload: DiscountTierPatch,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     fields = payload.model_dump(exclude_unset=True)
     return ok(discount_tiers.update(conn, actor=user, tier_id=tier_id, fields=fields,
@@ -245,7 +245,7 @@ def delete_discount_tier(
     tier_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
     confirm: bool = Query(default=False),
 ) -> dict:
     return ok(discount_tiers.delete(conn, actor=user, tier_id=tier_id, confirm=confirm,

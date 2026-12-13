@@ -222,6 +222,7 @@ td.num.unsettled { color: var(--warn); }
 }
 .modal-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 12px; }
 .dup-warning { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 10px; }
+.benefit-box { background: #f0fdf4; border: 1px solid #86efac; border-radius: 8px; padding: 10px; }
 .dup-title { font-weight: 700; color: var(--warn); margin-bottom: 4px; }
 .dup-detail { font-size: 13px; color: var(--warn); margin-bottom: 8px; }
 

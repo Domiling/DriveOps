@@ -7,7 +7,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, Query, Request
 
 from ..services import trash
-from .deps import get_db, require_user
+from .deps import get_db, require_user, require_write
 from .response import ok
 
 router = APIRouter(prefix="/api/v1/trash", tags=["trash"])
@@ -31,7 +31,7 @@ def restore_trash_item(
     entity_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     return ok(trash.restore(conn, actor=user, entity=entity, entity_id=entity_id,
                             ip=request.client.host if request.client else ""))
@@ -43,7 +43,7 @@ def purge_trash_item(
     entity_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
     confirm: bool = Query(default=False),
 ) -> dict:
     return ok(trash.purge(conn, actor=user, entity=entity, entity_id=entity_id, confirm=confirm,

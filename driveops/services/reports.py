@@ -6,7 +6,7 @@
 
 时间口径约定：
 - 月度数字：订单按班次出门日期（work_date）归属，支出按其发生日期归属，
-  与工作台口径一致。
+  免佣卡成本按其购买日期（purchased_date）归属，与工作台口径一致。
 - 年度即其十二个自然月的并集，因此年度合计就是各月行的简单求和。
 """
 
@@ -67,6 +67,16 @@ def _hourly(received_minor: int, minutes: int, decimals: int) -> str | None:
     return str((_major(received_minor, decimals) / hours).quantize(_ROUND_1, rounding=ROUND_HALF_UP))
 
 
+def _card_cost(conn: sqlite3.Connection, date_from: str, date_to: str) -> int:
+    """指定含首尾日期范围内的免佣卡成本合计（按购买日期归月，仅存活卡）。"""
+    row = conn.execute(
+        "SELECT COALESCE(SUM(cost_minor), 0) AS n FROM cards"
+        " WHERE deleted_at IS NULL AND purchased_date >= ? AND purchased_date <= ?",
+        (date_from, date_to),
+    ).fetchone()
+    return row["n"]
+
+
 def _order_totals(conn: sqlite3.Connection, date_from: str, date_to: str) -> dict:
     row = conn.execute(
         "SELECT COUNT(*) AS order_count,"
@@ -113,6 +123,7 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
     orders = _order_totals(conn, date_from, date_to)
     shift_count, minutes = _shift_stats(conn, date_from, date_to)
     expense_minor = expenses_service.sum_range(conn, date_from, date_to)
+    card_cost_minor = _card_cost(conn, date_from, date_to)
     decimals = cfg.currency_decimals
 
     summary = {
@@ -123,7 +134,8 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
         "flow": format_minor(orders["flow_minor"], decimals),
         "received": format_minor(orders["received_minor"], decimals),
         "expenses": format_minor(expense_minor, decimals),
-        "net": format_minor(orders["received_minor"] - expense_minor, decimals),
+        "card_cost": format_minor(card_cost_minor, decimals),
+        "net": format_minor(orders["received_minor"] - expense_minor - card_cost_minor, decimals),
         "unsettled_count": orders["unsettled_count"],
         "unsettled_flow": format_minor(orders["unsettled_flow_minor"], decimals),
         "hourly": _hourly(orders["received_minor"], minutes, decimals),
@@ -134,6 +146,8 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
             "SELECT o.platform_id, p.name AS platform_name, COUNT(*) AS order_count,"
             " COALESCE(SUM(o.amount_minor), 0) AS flow_minor,"
             " COALESCE(SUM(o.received_minor), 0) AS received_minor,"
+            " COALESCE(SUM(o.rebate_minor), 0) AS rebate_minor,"
+            " COALESCE(SUM(o.platform_fee_minor), 0) AS platform_fee_minor,"
             " SUM(CASE WHEN o.received_minor IS NULL THEN 1 ELSE 0 END) AS unsettled_count"
             " FROM orders o JOIN shifts s ON s.id = o.shift_id JOIN platforms p ON p.id = o.platform_id"
             " WHERE o.deleted_at IS NULL AND s.deleted_at IS NULL AND s.work_date >= ? AND s.work_date <= ?"
@@ -148,6 +162,8 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
             "order_count": r["order_count"],
             "flow": format_minor(r["flow_minor"], decimals),
             "received": format_minor(r["received_minor"], decimals),
+            "rebate": format_minor(r["rebate_minor"], decimals),
+            "platform_fee": format_minor(r["platform_fee_minor"], decimals),
             "unsettled_count": r["unsettled_count"] or 0,
         }
         for r in platform_rows
@@ -207,6 +223,7 @@ def _year_month_rows(conn: sqlite3.Connection, year: int) -> list[dict]:
         orders = _order_totals(conn, date_from, date_to)
         shift_count, minutes = _shift_stats(conn, date_from, date_to)
         expense_minor = expenses_service.sum_range(conn, date_from, date_to)
+        card_cost_minor = _card_cost(conn, date_from, date_to)
         rows.append({
             "month": f"{year}-{mon:02d}",
             "shift_count": shift_count,
@@ -215,6 +232,7 @@ def _year_month_rows(conn: sqlite3.Connection, year: int) -> list[dict]:
             "flow_minor": orders["flow_minor"],
             "received_minor": orders["received_minor"],
             "expense_minor": expense_minor,
+            "card_cost_minor": card_cost_minor,
         })
     return rows
 
@@ -228,8 +246,9 @@ def _sum_rows(rows: list[dict]) -> dict:
         "flow_minor": sum(r["flow_minor"] for r in rows),
         "received_minor": sum(r["received_minor"] for r in rows),
         "expense_minor": sum(r["expense_minor"] for r in rows),
+        "card_cost_minor": sum(r["card_cost_minor"] for r in rows),
     }
-    totals["net_minor"] = totals["received_minor"] - totals["expense_minor"]
+    totals["net_minor"] = totals["received_minor"] - totals["expense_minor"] - totals["card_cost_minor"]
     return totals
 
 
@@ -250,7 +269,8 @@ def yearly(conn: sqlite3.Connection, cfg, year: object) -> dict:
             "flow": format_minor(r["flow_minor"], decimals),
             "received": format_minor(r["received_minor"], decimals),
             "expenses": format_minor(r["expense_minor"], decimals),
-            "net": format_minor(r["received_minor"] - r["expense_minor"], decimals),
+            "card_cost": format_minor(r["card_cost_minor"], decimals),
+            "net": format_minor(r["received_minor"] - r["expense_minor"] - r["card_cost_minor"], decimals),
             "hourly": _hourly(r["received_minor"], r["minutes"], decimals),
         }
         for r in raw
@@ -264,6 +284,7 @@ def yearly(conn: sqlite3.Connection, cfg, year: object) -> dict:
         "flow": format_minor(t["flow_minor"], decimals),
         "received": format_minor(t["received_minor"], decimals),
         "expenses": format_minor(t["expense_minor"], decimals),
+        "card_cost": format_minor(t["card_cost_minor"], decimals),
         "net": format_minor(t["net_minor"], decimals),
         "hourly": _hourly(t["received_minor"], t["minutes"], decimals),
     }

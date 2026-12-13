@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
 
 from ..services import orders
-from .deps import get_db, require_user
+from .deps import get_db, require_user, require_write
 from .response import ok
 
 router = APIRouter(prefix="/api/v1/orders", tags=["orders"])
@@ -24,6 +24,8 @@ class OrderIn(BaseModel):
     completed_time: str | None = None
     amount: str | float
     received_amount: str | float | None = None
+    rebate_amount: str | float | None = None
+    platform_fee_amount: str | float | None = None
     note: str = ""
     confirm_duplicate: bool = False
 
@@ -36,6 +38,8 @@ class BatchItemIn(BaseModel):
     completed_time: str | None = None
     amount: str | float
     received_amount: str | float | None = None
+    rebate_amount: str | float | None = None
+    platform_fee_amount: str | float | None = None
     note: str = ""
     confirm_duplicate: bool = False
 
@@ -56,6 +60,8 @@ class OrderPatch(BaseModel):
     completed_time: str | None = None
     amount: str | float | None = None
     received_amount: str | float | None = None
+    rebate_amount: str | float | None = None
+    platform_fee_amount: str | float | None = None
     note: str | None = None
     confirm_duplicate: bool = False
 
@@ -103,7 +109,7 @@ def create_order(
     payload: OrderIn,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     return ok(orders.create(conn, actor=user, cfg=request.app.state.config,
                             data=payload.model_dump(), ip=request.client.host if request.client else ""))
@@ -114,7 +120,7 @@ def create_orders_batch(
     payload: OrderBatchIn,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     """整班批量录入：为一个班次原子性地创建多条订单。"""
     return ok(orders.create_batch(
@@ -130,7 +136,7 @@ def update_order(
     payload: OrderPatch,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     fields = payload.model_dump(exclude_unset=True)
     return ok(orders.update(conn, actor=user, cfg=request.app.state.config, order_id=order_id,
@@ -143,7 +149,7 @@ def settle_order(
     payload: SettleIn,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
 ) -> dict:
     return ok(orders.settle(conn, actor=user, cfg=request.app.state.config, order_id=order_id,
                             received_amount=payload.received_amount,
@@ -155,7 +161,7 @@ def delete_order(
     order_id: int,
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_write),
     confirm: bool = Query(default=False),
 ) -> dict:
     return ok(orders.delete(conn, actor=user, order_id=order_id, confirm=confirm,
