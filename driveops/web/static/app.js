@@ -949,6 +949,77 @@
     }
   }
 
+  /* ---------- 页面：系统设置 ---------- */
+  function initSettings() {
+    var form = $("#settings-form");
+    if (!form) return;
+
+    var tzInput = $("#settings-timezone");
+    var warnInput = $("#settings-warn-days");
+    var detectBtn = $("#settings-detect");
+    if (detectBtn) {
+      detectBtn.addEventListener("click", function () {
+        var zone = "";
+        try { zone = (Intl.DateTimeFormat().resolvedOptions().timeZone || ""); } catch (e) { /* 老浏览器无 Intl 时区数据 */ }
+        if (zone && tzInput) {
+          tzInput.value = zone;
+          toast((T["settings.detected"] || "detected: {zone}").replace("{zone}", zone), "success");
+        } else {
+          toast(T["settings.detect_failed"] || "cannot detect timezone", "error");
+        }
+      });
+    }
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var warn = warnInput ? warnInput.value.trim() : "";
+      api("PUT", "/api/v1/settings", {
+        timezone: tzInput && tzInput.value.trim() ? tzInput.value.trim() : null,
+        card_expiry_warn_days: warn === "" ? null : parseInt(warn, 10)
+      }).then(function () {
+        toast(T["js.saved"] || "saved", "success");
+        window.location.reload();
+      }).catch(function (ex) {
+        toast((T["js.save_failed"] || "save failed") + "：" + ex.message, "error");
+      });
+    });
+
+    var checkBtn = $("#update-check-btn");
+    var out = $("#update-check-result");
+    if (checkBtn && out) {
+      checkBtn.addEventListener("click", function () {
+        checkBtn.disabled = true;
+        api("GET", "/api/v1/system/update-check").then(function (data) {
+          if (!data.checked) {
+            out.textContent = T["update.disabled"] || "update check disabled";
+          } else if (data.update_available) {
+            // 发现新版本：事实（有新版本 + 链接）放主位
+            out.textContent = (T["update.found"] || "new version {latest} (current {current})")
+              .replace("{latest}", data.latest).replace("{current}", data.current);
+            if (data.release_url && data.release_url.indexOf("https://") === 0) {
+              var link = document.createElement("a");
+              link.href = data.release_url;
+              link.target = "_blank";
+              link.rel = "noopener";
+              link.textContent = T["update.open_release"] || "release page";
+              link.className = "btn small";
+              out.appendChild(document.createTextNode(" "));
+              out.appendChild(link);
+            }
+          } else {
+            out.textContent = (T["update.up_to_date"] || "up to date ({version})")
+              .replace("{version}", data.current || data.latest || "");
+          }
+          out.hidden = false;
+        }).catch(function (ex) {
+          toast((T["update.check_failed"] || "check failed") + "：" + ex.message, "error");
+        }).then(function () {
+          checkBtn.disabled = false;
+        });
+      });
+    }
+  }
+
   /* ---------- 启动 ---------- */
   document.addEventListener("DOMContentLoaded", function () {
     bindDrawerControls();
@@ -966,5 +1037,6 @@
     if (page === "audit") initAudit();
     if (page === "backup") initBackup();
     if (page === "accounts") initAccounts();
+    if (page === "settings") initSettings();
   });
 })();

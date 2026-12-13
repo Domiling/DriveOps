@@ -6,11 +6,12 @@ from datetime import timedelta
 
 from tests.conftest import (ADMIN_PASSWORD, ADMIN_USERNAME, make_card, make_expense,
                             make_expense_category, make_order, make_platform, make_shift)
+from driveops.version import __version__
 
 
 def test_anonymous_redirects(client):
     for path in ("/", "/orders", "/shifts", "/platforms", "/expenses", "/cards",
-                 "/reports", "/trash", "/audit", "/backup", "/accounts"):
+                 "/reports", "/trash", "/audit", "/backup", "/accounts", "/settings"):
         assert client.get(path, follow_redirects=False).headers["location"] == "/login"
 
 
@@ -76,6 +77,17 @@ def test_admin_pages_render(client, authed):
     for path in ("/trash", "/audit", "/backup", "/accounts"):
         page = client.get(path)
         assert page.status_code == 200, path
+
+
+def test_settings_page_renders(client, authed):
+    """系统设置页：时区与更新面板渲染，含当前生效时区与版本号。"""
+    page = client.get("/settings")
+    assert page.status_code == 200
+    assert "系统设置" in page.text
+    assert "当前生效时区" in page.text
+    assert "临期免佣卡提醒窗口" in page.text
+    assert "检查更新" in page.text
+    assert f"v{__version__}" in page.text
 
 
 def test_reports_tabs_render(client, cfg, authed):

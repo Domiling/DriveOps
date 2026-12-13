@@ -31,9 +31,13 @@ def test_version_is_semantic(client):
 
 
 def test_upgrade_endpoints_designed_not_implemented(client, authed):
-    assert client.get("/api/v1/system/update-check").status_code == 501
     assert client.post("/api/v1/system/upgrade", headers={"X-CSRF-Token": authed}).status_code == 501
     assert client.get("/api/v1/system/upgrade/task-1", headers={"X-CSRF-Token": authed}).status_code == 501
+
+
+def test_update_check_requires_auth(client):
+    # 更新检查会发起外网请求，必须登录后才可触发
+    assert client.get("/api/v1/system/update-check").status_code == 401
 
 
 def test_upgrade_requires_auth(client):

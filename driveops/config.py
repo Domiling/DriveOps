@@ -23,6 +23,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ENV_PREFIX = "DRIVEOPS_"
 
+# 版本更新检查源（GitHub Releases API）。项目自身的发布地址属于项目元数据，
+# 仍允许经配置文件 / 环境变量覆盖；置空可禁用更新检查。
+DEFAULT_UPDATE_URL = "https://api.github.com/repos/Domiling/DriveOps/releases/latest"
+
 # 环境变量后缀 -> (节, 键, 类型转换)。扁平命名降低运维成本。
 ENV_MAP: dict[str, tuple[str, str, Any]] = {
     "HOST": ("server", "host", str),
@@ -37,6 +41,7 @@ ENV_MAP: dict[str, tuple[str, str, Any]] = {
     "CURRENCY_DECIMALS": ("app", "currency_decimals", int),
     "LOG_LEVEL": ("app", "log_level", str),
     "DOCS_ENABLED": ("app", "docs_enabled", bool),
+    "UPDATE_URL": ("app", "update_url", str),
 }
 
 DEFAULTS: dict[str, dict[str, Any]] = {
@@ -50,6 +55,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "currency_decimals": 2,
         "log_level": "info",
         "docs_enabled": True,
+        "update_url": DEFAULT_UPDATE_URL,
     },
 }
 
@@ -57,6 +63,20 @@ ALLOWED_KEYS: dict[str, set[str]] = {section: set(section_defaults) for section,
 
 VALID_LOG_LEVELS = {"critical", "error", "warning", "info", "debug", "trace"}
 VALID_COOKIE_SECURE = {"auto", "true", "false"}
+
+
+def resolve_timezone(name: str) -> tuple[str, ZoneInfo | None]:
+    """把时区配置值解析为 (规范名, tzinfo)。
+
+    - "local"：跟随服务器系统时区（自动识别），tzinfo 为 None；
+    - "UTC" / IANA 名称：对应 ZoneInfo。
+    未知时区抛 ZoneInfoNotFoundError。
+    """
+    if name == "local":
+        return "local", None
+    if name.upper() == "UTC":
+        return "UTC", ZoneInfo("UTC")
+    return name, ZoneInfo(name)
 
 
 def _cast_bool(value: object) -> bool:
@@ -139,7 +159,10 @@ class Config:
     currency_decimals: int = 2
     log_level: str = "info"
     docs_enabled: bool = True
+    update_url: str = DEFAULT_UPDATE_URL
     config_file: str | None = None
+    # 运行时设置覆盖（来自设置页 / 数据库），None 表示未覆盖。
+    runtime_timezone: str | None = None
 
     @classmethod
     def from_values(cls, values: dict[str, Any], config_file: str | None = None) -> "Config":
@@ -156,6 +179,7 @@ class Config:
             currency_decimals=int(values["app"]["currency_decimals"]),
             log_level=str(values["app"]["log_level"]).lower(),
             docs_enabled=bool(values["app"]["docs_enabled"]),
+            update_url=str(values["app"]["update_url"]),
             config_file=config_file,
         )
         return cfg.finalize()
@@ -174,12 +198,26 @@ class Config:
             raise ValueError(f"log_level must be one of {sorted(VALID_LOG_LEVELS)}, got: {self.log_level!r}")
         self.data_dir = Path(os.path.expanduser(str(self.data_dir)))
         try:
-            self._tz = None  # "local"：使用系统本地时区
-            if self.timezone != "local":
-                self._tz = ZoneInfo("UTC") if self.timezone.upper() == "UTC" else ZoneInfo(self.timezone)
+            _, self._tz = resolve_timezone(self.timezone)
         except ZoneInfoNotFoundError:
             raise ValueError(f"unknown timezone: {self.timezone!r}") from None
         return self
+
+    # --- 运行时设置覆盖 ------------------------------------------------
+    def apply_runtime_timezone(self, name: str | None) -> None:
+        """应用来自设置页的运行时时区覆盖；None 表示回落到配置文件的值。"""
+        effective = name if name is not None else self.timezone
+        try:
+            _, tz = resolve_timezone(effective)
+        except ZoneInfoNotFoundError:
+            raise ValueError(f"unknown timezone: {effective!r}") from None
+        self._tz = tz
+        self.runtime_timezone = name
+
+    @property
+    def zone_name(self) -> str:
+        """当前生效的时区名；"local" 表示跟随服务器系统时区。"""
+        return str(self._tz) if self._tz is not None else "local"
 
     # --- 派生路径 -------------------------------------------------
     @property

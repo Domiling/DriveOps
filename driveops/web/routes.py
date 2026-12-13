@@ -16,7 +16,7 @@ from .. import db, i18n
 from ..config import Config
 from ..errors import ApiError
 from ..services import auditlog, card_types as card_types_svc, discount_tiers as discount_tiers_svc
-from ..services import cards, dashboard, expenses, expense_categories, orders, platforms, reports, shifts, tokens, trash, users
+from ..services import cards, dashboard, expenses, expense_categories, orders, platforms, reports, settings, shifts, tokens, trash, users
 from .templates import render
 from ..api.deps import get_current_user, get_db
 
@@ -415,4 +415,22 @@ def accounts_page(
         page_id="accounts", title="accounts.title", user=user,
         sessions=sessions,
         tokens=token_list,
+    )
+
+
+@router.get("/settings")
+def settings_page(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict | None = Depends(get_current_user),
+):
+    redirect = _require_login(user)
+    if redirect:
+        return redirect
+    cfg: Config = request.app.state.config
+    data = settings.current(conn, cfg)
+    return render(
+        request, "settings.html",
+        page_id="settings", title="settings.title", user=user,
+        data=data,
     )

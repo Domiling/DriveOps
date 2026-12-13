@@ -274,6 +274,7 @@ td.num.unsettled { color: var(--warn); }
 }
 .drawer-section-label { font-weight: 700; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .backup-import, .token-create { max-width: 460px; }
+.settings-form { max-width: 460px; }
 .info-table { min-width: 0; }
 .table.slim { min-width: 480px; }
 .info-table th { width: 120px; }

@@ -67,3 +67,9 @@ def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
         (key, value, utc_now_iso()),
     )
+
+
+def delete_setting(conn: sqlite3.Connection, key: str) -> bool:
+    """删除内部设置键（设置项不是业务数据，可物理删除）。返回是否确有删除。"""
+    cursor = conn.execute("DELETE FROM app_settings WHERE key = ?", (key,))
+    return cursor.rowcount > 0

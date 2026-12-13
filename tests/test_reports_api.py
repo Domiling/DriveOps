@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from tests.conftest import (make_card, make_expense, make_expense_category, make_order,
                             make_platform, make_shift)
 
@@ -62,6 +64,33 @@ def test_monthly_report_math(client, authed):
     assert data["shifts"][0]["work_date"] == "2026-03-05"
     assert data["shifts"][0]["order_count"] == 3
     assert data["shifts"][0]["unsettled_count"] == 1
+
+
+def test_monthly_group_totals_match_summary(client, authed):
+    """分组维度自洽断言：分平台/分类别各分项之和必须等于 summary。
+
+    汇总校验抓不到"漏项"（某平台整组漏掉时总量仍可能自洽），只有
+    "分项之和 == 合计"能暴露静默裂组。
+    """
+    _seed_month(client, authed)
+    data = client.get("/api/v1/reports/monthly?month=2026-03").json()["data"]
+    summary, by_platform, by_category = data["summary"], data["by_platform"], data["by_category"]
+
+    # 分平台：单数与未结算数（整数）直接相加
+    assert sum(r["order_count"] for r in by_platform) == summary["order_count"]
+    assert sum(r["unsettled_count"] for r in by_platform) == summary["unsettled_count"]
+    # 金额为两位小数字符串，按 Decimal 相加比较
+    for field in ("flow", "received"):
+        assert sum(Decimal(r[field]) for r in by_platform) == Decimal(summary[field])
+
+    # 分类别：金额之和 == summary 支出合计；笔数之和 == 实际支出行数
+    assert sum(r["expense_count"] for r in by_category) == 2
+    assert sum(Decimal(r["amount"]) for r in by_category) == Decimal(summary["expenses"])
+
+    # 空月同样自洽：空分组之和为 0，与 summary 的 0 一致
+    empty = client.get("/api/v1/reports/monthly?month=2030-01").json()["data"]
+    assert sum(r["order_count"] for r in empty["by_platform"]) == empty["summary"]["order_count"] == 0
+    assert sum(Decimal(r["amount"]) for r in empty["by_category"]) == Decimal(empty["summary"]["expenses"]) == Decimal("0")
 
 
 def test_monthly_scopes_by_shift_date_and_excludes_deleted(client, authed):

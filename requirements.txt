@@ -2,3 +2,5 @@
 fastapi>=0.115.0,<1.0
 uvicorn>=0.30.0,<1.0
 jinja2>=3.1.2,<4.0
+# IANA 时区数据库：Windows / 无系统 zoneinfo 的环境上 time zone 功能必需
+tzdata>=2024.1

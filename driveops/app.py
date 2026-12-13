@@ -7,8 +7,10 @@ MigrationError 会以清晰的错误信息中止启动；半迁移状态的数�
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -26,6 +28,7 @@ from .api import expenses as api_expenses
 from .api import orders as api_orders
 from .api import platforms as api_platforms
 from .api import reports as api_reports
+from .api import settings as api_settings
 from .api import shifts as api_shifts
 from .api import system as api_system
 from .api import tokens as api_tokens
@@ -34,11 +37,35 @@ from .api.deps import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, UNSAFE_METHODS, 
 from .api.response import error_response, server_error_response
 from .config import Config, load_config
 from .security import constant_time_equals, new_csrf_token
+from .services import settings
 from .version import APP_NAME, __version__
 from .web.routes import router as web_router
 from .web.templates import STATIC_DIR, templates
 
 logger = logging.getLogger("driveops")
+if not logger.handlers and logger.level == logging.NOTSET:
+    # 启动自检信息（库路径、integrity_check、监听告警）默认要可见，
+    # 否则 INFO 级日志在无 handler 时会被 Python 默认级别吞掉。
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:     %(message)s"))
+    logger.addHandler(_handler)
+    logger.setLevel(logging.INFO)
+
+
+def _warn_non_loopback_bind(cfg: Config) -> None:
+    """监听地址不是回环地址时告警（含 0.0.0.0 / :: / 空值等全部接口绑定）。"""
+    host = (cfg.host or "").strip("[]").lower()
+    if host == "localhost":
+        return
+    try:
+        if ipaddress.ip_address(host).is_loopback:
+            return
+    except ValueError:
+        pass  # 主机名或非法地址，按非回环处理
+    logger.warning(
+        "server binds to non-loopback address %s:%s - the service is reachable from the network",
+        cfg.host, cfg.port,
+    )
 
 
 class SecurityMiddleware(BaseHTTPMiddleware):
@@ -95,6 +122,23 @@ def create_app(config: Config | None = None) -> FastAPI:
             raise
         finally:
             conn.close()
+
+        # 启动自检：打印库绝对路径与完整性结果；库损坏属于不可接受的状态，
+        # 必须启动即失败，而不是运行中祈祷。
+        logger.info("database: %s", Path(cfg.db_path).resolve())
+        check_conn = db.connect(cfg)
+        try:
+            # 持久化的运行时设置（时区覆盖）在业务请求前生效。
+            settings.apply_persisted(check_conn, cfg)
+            check = check_conn.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            check_conn.close()
+        if check != "ok":
+            logger.critical("startup aborted: integrity_check failed: %s", check)
+            raise RuntimeError(f"database integrity_check failed: {check}")
+        logger.info("integrity_check: %s", check)
+
+        _warn_non_loopback_bind(cfg)
         yield
 
     docs_kwargs = {}
@@ -148,6 +192,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.include_router(api_cards.types_router)
     app.include_router(api_cards.tiers_router)
     app.include_router(api_reports.router)
+    app.include_router(api_settings.router)
     app.include_router(api_trash.router)
     app.include_router(api_audit.router)
     app.include_router(api_tokens.router)
