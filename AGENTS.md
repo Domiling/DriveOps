@@ -6,6 +6,7 @@
 
 - 代码标识符与字符串一律英文；注释与 docstring 一律中文。
 - 提交信息（commit message）使用中文。
+- 提交署名：git author 保持仓库主人本人（`Domiling`）；由 AI agent 亲自执行的提交，在提交信息末尾追加一行 trailer：`Co-authored-by: opencode <noreply@opencode.ai>`（正文中文不变，trailer 属于 git 元数据，保留英文惯例）。
 - 界面与 API 的用户可见文案为中文，**必须**集中在 `driveops/i18n.py` 的目录中，使用 `t("key")`（模板/服务）或 `window.I18N`（浏览器端）。禁止在其他位置内联新增用户可见文案。新增键时用 `tests` 之外的方式核对：模板中出现的每个 `t('...')` 键都必须存在于目录。
 
 ## 业务与数据纪律（禁止区）

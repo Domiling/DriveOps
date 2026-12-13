@@ -10,6 +10,7 @@ DriveOps 的全部重要变更记录于此。格式遵循
 
 - 项目约定调整：代码标识符与字符串一律英文，注释与 docstring 一律中文（`AGENTS.md` 同步更新）；存量代码注释与 docstring 已全部翻译为中文。
 - CLI 文案（`python -m driveops` 的帮助与输出）改为从 `i18n.py` 目录取中文文案。
+- 提交署名约定：git author 保持仓库主人本人，AI agent 亲自执行的提交在信息末尾追加 `Co-authored-by: opencode <noreply@opencode.ai>` trailer（`AGENTS.md` 同步更新）。
 
 ### 安全
 
