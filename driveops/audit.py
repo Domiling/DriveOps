@@ -1,7 +1,7 @@
-"""Audit trail writer.
+"""审计日志写入。
 
-Every write operation records actor, action and before/after snapshots.
-Secrets (passwords, hashes, tokens) are redacted before storage.
+每个写操作都会记录执行者、动作与操作前/后的快照。
+敏感信息（密码、哈希、令牌）在入库前先脱敏。
 """
 
 from __future__ import annotations

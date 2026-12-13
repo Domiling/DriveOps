@@ -1,4 +1,4 @@
-"""Report endpoints: monthly settlement, yearly breakdown, efficiency."""
+"""报表端点：月度结算、年度拆分、效率分析。"""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Audit log API + page tests (read-only surface over audit_log)."""
+"""审计日志 API 与页面测试（audit_log 的只读接口）。"""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def test_audit_lists_write_actions(client, authed):
     newest = data["items"][0]
     assert newest["username"] == "admin"
     assert newest["entity_type"] == "platform"
-    # before/after snapshots are parsed JSON objects
+    # before/after 快照是解析后的 JSON 对象
     delete_row = next(item for item in data["items"] if item["action"] == "platform.delete")
     assert delete_row["before"]["name"] == "审计平台"
 
@@ -34,7 +34,7 @@ def test_audit_filters(client, authed):
     assert prefix["total"] == 2
     assert all(item["action"].startswith("platform.create") for item in prefix["items"])
 
-    # unknown actions simply match nothing
+    # 未知动作简单匹配不到任何记录
     empty = client.get("/api/v1/audit?action=nope.").json()["data"]
     assert empty["total"] == 0
 

@@ -1,4 +1,4 @@
-"""Shared pytest fixtures: isolated app + client per test (offline, no Docker)."""
+"""共享 pytest fixture：每个测试独立的 app + client（离线运行，不依赖 Docker）。"""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def app(cfg):
 
 @pytest.fixture()
 def db_conn(cfg) -> sqlite3.Connection:
-    """Direct DB access for asserting soft-delete rows and audit entries."""
+    """直接访问数据库，用于断言软删除行与审计记录。"""
     conn = sqlite3.connect(cfg.db_path)
     conn.row_factory = sqlite3.Row
     try:
@@ -48,7 +48,7 @@ def csrf(client) -> str:
 
 @pytest.fixture()
 def authed(client, csrf) -> str:
-    """Initialize an admin and log in; returns the CSRF token."""
+    """初始化管理员并登录；返回 CSRF token。"""
     response = client.post(
         "/api/v1/auth/setup",
         json={"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD, "display_name": "管理员"},
@@ -85,7 +85,7 @@ def make_order(client, csrf_token: str, shift_date: str, platform_id: int, **ove
         "amount": "50.00",
     }
     payload.update(overrides)
-    # if the accepted time is overridden, don't keep the stale default completion time
+    # 如果覆写了接单时间，就不要保留旧的默认完成时间
     if "accepted_time" in overrides and "completed_time" not in overrides:
         payload.pop("completed_time", None)
     response = client.post("/api/v1/orders", json=payload, headers={"X-CSRF-Token": csrf_token})

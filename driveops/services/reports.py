@@ -1,15 +1,13 @@
-"""Report aggregates: monthly settlement, yearly breakdown, efficiency.
+"""报表聚合：月度结算、年度汇总、效率分析。
 
-Everything is computed live from base data - no summary tables, no cached
-numbers. Money math uses integer minor units and Decimal only (never float).
-The formulas implemented here are exactly the ones documented in README
-"统计口径" under 报表口径; no undocumented metric is invented.
+全部指标基于基础数据实时计算——没有汇总表，也没有缓存数字。金额运算只用
+整数最小货币单位与 Decimal（绝不使用 float）。此处实现的公式即 README
+「统计口径」报表口径所载内容，不发明任何未文档化的指标。
 
-Period conventions:
-- Monthly figures scope orders to the shift's departure date (work_date) and
-  expenses to their occurred date, matching the workbench definitions.
-- A year is the union of its twelve calendar months, so year totals are the
-  plain sum of the month rows.
+时间口径约定：
+- 月度数字：订单按班次出门日期（work_date）归属，支出按其发生日期归属，
+  与工作台口径一致。
+- 年度即其十二个自然月的并集，因此年度合计就是各月行的简单求和。
 """
 
 from __future__ import annotations
@@ -35,7 +33,7 @@ _ROUND_2 = Decimal("0.01")
 
 
 def _parse_month(month: object) -> tuple[str, str]:
-    """Validate YYYY-MM and return the inclusive from/to ISO range."""
+    """校验 YYYY-MM 格式，返回含首尾的 ISO 起止日期范围。"""
     if not isinstance(month, str) or not MONTH_RE.fullmatch(month.strip()):
         raise ApiError(400, i18n.t("err.reports_month_format"))
     text = month.strip()
@@ -62,7 +60,7 @@ def _major(minor: int, decimals: int) -> Decimal:
 
 
 def _hourly(received_minor: int, minutes: int, decimals: int) -> str | None:
-    """时薪 = 到账合计 ÷ 在线小时数; None when there is no online time."""
+    """时薪 = 到账合计 ÷ 在线小时数；无在线时长时返回 None。"""
     if minutes <= 0:
         return None
     hours = Decimal(minutes) / Decimal(60)
@@ -91,7 +89,7 @@ def _order_totals(conn: sqlite3.Connection, date_from: str, date_to: str) -> dic
 
 
 def _shift_stats(conn: sqlite3.Connection, date_from: str, date_to: str) -> tuple[int, int]:
-    """(live shift count, total online minutes) for an inclusive date range."""
+    """返回指定含首尾日期范围内的（存活班次数, 在线总分钟数）。"""
     rows = db.rows(
         conn.execute(
             "SELECT start_time, end_time FROM shifts"
@@ -107,7 +105,7 @@ def _shift_stats(conn: sqlite3.Connection, date_from: str, date_to: str) -> tupl
 
 
 def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
-    """月度结算: month summary + per-platform + per-expense-category + shifts."""
+    """月度结算：月度汇总 + 分平台 + 分支出类别 + 班次明细。"""
     if month is None or month == "":
         month = cfg.today_local().strftime("%Y-%m")
     date_from, date_to = _parse_month(month)
@@ -175,7 +173,7 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
         for r in category_rows
     ]
 
-    # Reuse the shift list service: same per-shift aggregates as the shifts page.
+    # 复用班次列表服务：与班次页相同的每班聚合口径。
     shift_rows = shifts_service.list_shifts(
         conn, date_from=date_from, date_to=date_to, direction="asc", limit=31, offset=0
     )["items"]
@@ -202,7 +200,7 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
 
 
 def _year_month_rows(conn: sqlite3.Connection, year: int) -> list[dict]:
-    """Raw per-month numbers (minor units / minutes / counts) for one year."""
+    """某一年的各月原始数字（最小货币单位 / 分钟数 / 计数）。"""
     rows: list[dict] = []
     for mon in range(1, 13):
         date_from, date_to = month_range(date(year, mon, 1))
@@ -222,7 +220,7 @@ def _year_month_rows(conn: sqlite3.Connection, year: int) -> list[dict]:
 
 
 def _sum_rows(rows: list[dict]) -> dict:
-    """Year totals are the plain sum of the month rows (months partition the year)."""
+    """年度合计即各月行的简单求和（十二个月恰好划分全年）。"""
     totals = {
         "shift_count": sum(r["shift_count"] for r in rows),
         "order_count": sum(r["order_count"] for r in rows),
@@ -236,7 +234,7 @@ def _sum_rows(rows: list[dict]) -> dict:
 
 
 def yearly(conn: sqlite3.Connection, cfg, year: object) -> dict:
-    """年度汇总: money-focused month rows + year totals."""
+    """年度汇总：以金额为主的各月行 + 年度合计。"""
     if year is None or year == "":
         year = cfg.today_local().year
     year = _parse_year(year)
@@ -273,14 +271,14 @@ def yearly(conn: sqlite3.Connection, cfg, year: object) -> dict:
 
 
 def efficiency(conn: sqlite3.Connection, cfg, year: object) -> dict:
-    """效率分析: per-month efficiency ratios + year totals.
+    """效率分析：逐月效率比率 + 年度合计。
 
-    Ratios (documented in README 报表口径):
+    比率（见 README 报表口径）：
     - 班均单量 = 单量 ÷ 班次数
     - 单均在线分钟 = 在线时长 ÷ 单量
     - 单均到账 = 到账合计 ÷ 单量
     - 时薪 = 到账合计 ÷ 在线小时数
-    Each is None while its denominator is zero.
+    分母为零时对应指标为 None。
     """
     if year is None or year == "":
         year = cfg.today_local().year
@@ -330,7 +328,7 @@ def efficiency(conn: sqlite3.Connection, cfg, year: object) -> dict:
 
 
 def available_years(conn: sqlite3.Connection) -> list[str]:
-    """Years that actually appear in shift or expense data, newest first."""
+    """实际出现在班次或支出数据中的年份，从新到旧。"""
     rows = db.rows(
         conn.execute(
             "SELECT DISTINCT substr(work_date, 1, 4) AS y FROM shifts WHERE deleted_at IS NULL"

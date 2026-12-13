@@ -1,9 +1,8 @@
-"""FastAPI application factory.
+"""FastAPI 应用工厂。
 
-Startup order (lifespan):
-  ensure data dir -> connect SQLite (WAL) -> run migrations (fail-fast)
-A MigrationError aborts startup with a clear message; a half-migrated database
-never serves traffic.
+启动顺序（lifespan）：
+  确保数据目录 -> 连接 SQLite（WAL）-> 执行迁移（快速失败）
+MigrationError 会以清晰的错误信息中止启动；半迁移状态的数据库绝不对外服务。
 """
 
 from __future__ import annotations
@@ -43,16 +42,16 @@ logger = logging.getLogger("driveops")
 
 
 class SecurityMiddleware(BaseHTTPMiddleware):
-    """CSRF protection for cookie-based writes + CSRF cookie bootstrap for pages."""
+    """针对基于 Cookie 写操作的 CSRF 校验，并为页面下发 CSRF Cookie。"""
 
     async def dispatch(self, request: Request, call_next):
         cfg: Config = request.app.state.config
         path = request.url.path
 
         if request.method in UNSAFE_METHODS:
-            # CSRF applies to cookie-borne writes (session or csrf cookie present).
-            # Requests without cookies have no CSRF surface and fall through to
-            # auth checks (=> 401). X-API-Token clients are not cookie-based.
+            # CSRF 仅作用于携带 Cookie 的写请求（存在 session 或 csrf cookie）。
+            # 不带 Cookie 的请求没有 CSRF 攻击面，直接交给后续鉴权（=> 401）。
+            # 携带 X-API-Token 的客户端不走 Cookie。
             cookie_context = request.cookies.get(SESSION_COOKIE) or request.cookies.get(CSRF_COOKIE)
             if cookie_context and not request.headers.get("x-api-token"):
                 cookie = request.cookies.get(CSRF_COOKIE)
@@ -62,7 +61,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
 
         response = await call_next(request)
 
-        # Make sure any rendered page leaves the browser with a CSRF cookie.
+        # 确保每个渲染出的页面在离开服务器时都带上 CSRF cookie。
         if (request.method == "GET"
                 and not path.startswith("/api")
                 and not path.startswith("/static")
@@ -76,7 +75,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
 
 
 def create_app(config: Config | None = None) -> FastAPI:
-    from .errors import ApiError  # local import keeps module import cycle-free
+    from .errors import ApiError  # 局部导入，避免模块级循环导入
 
     if config is None:
         config = load_config()
@@ -110,7 +109,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     )
     app.state.config = config
 
-    # ---- exception handlers (uniform envelope) ---------------------------
+    # ---- 异常处理器（统一响应包）------------------------------------------
     @app.exception_handler(ApiError)
     async def handle_api_error(_request: Request, exc: ApiError):
         return error_response(exc.status_code, exc.message)
@@ -134,10 +133,10 @@ def create_app(config: Config | None = None) -> FastAPI:
         logger.exception("unhandled error: %s", exc)
         return server_error_response()
 
-    # ---- middleware -------------------------------------------------------
+    # ---- 中间件 ------------------------------------------------------------
     app.add_middleware(SecurityMiddleware)
 
-    # ---- routes -----------------------------------------------------------
+    # ---- 路由 --------------------------------------------------------------
     app.include_router(api_system.router)
     app.include_router(api_auth.router)
     app.include_router(api_platforms.router)

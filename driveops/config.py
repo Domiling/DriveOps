@@ -1,12 +1,12 @@
-"""Configuration system: TOML file + environment variable overrides.
+"""配置系统：TOML 文件 + 环境变量覆盖。
 
-Precedence: built-in defaults < config.toml < environment variables.
+优先级：内置默认值 < config.toml < 环境变量。
 
-Environment variables use flat names (see ENV_MAP) so deployment stays simple:
+环境变量使用扁平命名（见 ENV_MAP），让部署尽量简单：
     DRIVEOPS_HOST=0.0.0.0 DRIVEOPS_PORT=9000 DRIVEOPS_DATA_DIR=/var/lib/driveops
 
-Nothing is hard-coded per deployment: host, port and data directory are always
-configurable. There are no absolute paths in code.
+任何部署相关的值都不硬编码：host、port 与数据目录始终可配置。代码中
+不存在绝对路径。
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ENV_PREFIX = "DRIVEOPS_"
 
-# env suffix -> (section, key, caster). Flat names keep ops simple.
+# 环境变量后缀 -> (节, 键, 类型转换)。扁平命名降低运维成本。
 ENV_MAP: dict[str, tuple[str, str, Any]] = {
     "HOST": ("server", "host", str),
     "PORT": ("server", "port", int),
@@ -91,7 +91,7 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
 
 
 def load_values(config_file: str | os.PathLike | None = None) -> tuple[dict[str, Any], str | None]:
-    """Load defaults, then config file, then environment overrides."""
+    """加载默认值，再叠加配置文件，最后应用环境变量覆盖。"""
     values = deepcopy(DEFAULTS)
 
     path: Path | None
@@ -161,7 +161,7 @@ class Config:
         return cfg.finalize()
 
     def finalize(self) -> "Config":
-        """Validate all values; raise ValueError with a clear message on problems."""
+        """校验全部配置值；问题以 ValueError 带清晰信息抛出。"""
         if not (1 <= self.port <= 65535):
             raise ValueError(f"port out of range: {self.port}")
         if not (1 <= self.session_lifetime_hours <= 24 * 365 * 5):
@@ -174,34 +174,34 @@ class Config:
             raise ValueError(f"log_level must be one of {sorted(VALID_LOG_LEVELS)}, got: {self.log_level!r}")
         self.data_dir = Path(os.path.expanduser(str(self.data_dir)))
         try:
-            self._tz = None  # "local": use system local time
+            self._tz = None  # "local"：使用系统本地时区
             if self.timezone != "local":
                 self._tz = ZoneInfo("UTC") if self.timezone.upper() == "UTC" else ZoneInfo(self.timezone)
         except ZoneInfoNotFoundError:
             raise ValueError(f"unknown timezone: {self.timezone!r}") from None
         return self
 
-    # --- derived paths -------------------------------------------------
+    # --- 派生路径 -------------------------------------------------
     @property
     def db_path(self) -> Path:
         return self.data_dir / "driveops.db"
 
-    # --- time -----------------------------------------------------------
+    # --- 时间 -----------------------------------------------------------
     def now_local(self) -> datetime:
         return datetime.now(self._tz)
 
     def today_local(self) -> date:
         return self.now_local().date()
 
-    # --- cookies ---------------------------------------------------------
+    # --- Cookie ---------------------------------------------------------
     def cookie_secure_for(self, request_scheme: str) -> bool:
         if self.cookie_secure == "auto":
             return request_scheme == "https"
         return self.cookie_secure == "true"
 
-    # --- secret ------------------------------------------------------------
+    # --- 密钥 ------------------------------------------------------------
     def ensure_secret(self) -> None:
-        """Use configured secret, or create-and-persist one in the data dir."""
+        """使用配置的密钥；否则在数据目录生成并持久化一份。"""
         if self.secret_key:
             return
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -214,7 +214,7 @@ class Config:
             try:
                 secret_file.chmod(0o600)
             except OSError:
-                pass  # best-effort on filesystems without POSIX modes
+                pass  # 不支持 POSIX 权限位的文件系统上尽力而为
 
 
 def load_config(config_file: str | os.PathLike | None = None) -> Config:

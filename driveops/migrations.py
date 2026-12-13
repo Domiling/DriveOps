@@ -1,13 +1,12 @@
-"""Versioned SQL migrations.
+"""带版本的 SQL 迁移。
 
-Rules (see AGENTS.md):
-- Files are named NNNN_name.sql inside driveops/migrations and run in order.
-- Applied versions are recorded in schema_migrations; re-running is a no-op
-  (idempotent). Statements additionally use IF NOT EXISTS as a safety net.
-- Each migration runs inside a transaction; any failure aborts startup with a
-  clear MigrationError so a broken upgrade never boots half-migrated.
-- Published migration files are frozen and must never be edited; add a new file
-  instead.
+规则（见 AGENTS.md）：
+- 文件命名为 NNNN_name.sql，放在 driveops/migrations 下，按顺序执行。
+- 已应用的版本记录在 schema_migrations 中；重复执行是无操作
+  （幂等）。语句另外使用 IF NOT EXISTS 作为兜底。
+- 每个迁移在事务内执行；任何失败都以清晰的 MigrationError 中止启动，
+  绝不让损坏的升级以半迁移状态启动。
+- 已随版本发布的迁移文件冻结，一律不改；需要变更时新增文件。
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ FILE_NAME_RE = re.compile(r"\d{4}_[a-z0-9_]+")
 
 
 class MigrationError(RuntimeError):
-    """Raised when migrations cannot be applied; the process must not start."""
+    """迁移无法应用时抛出；进程不得启动。"""
 
 
 def migration_files(directory: Path) -> list[Path]:
@@ -49,7 +48,7 @@ def applied_versions(conn: sqlite3.Connection) -> set[str]:
 
 
 def run_migrations(conn: sqlite3.Connection, directory: Path | None = None) -> list[str]:
-    """Apply pending migrations. Returns versions applied by this call."""
+    """应用未执行的迁移。返回本次调用应用的版本列表。"""
     directory = Path(directory) if directory is not None else DEFAULT_MIGRATIONS_DIR
 
     try:
@@ -71,7 +70,7 @@ def run_migrations(conn: sqlite3.Connection, directory: Path | None = None) -> l
         if version in already:
             continue
         sql = path.read_text(encoding="utf-8")
-        # Version strings are validated by FILE_NAME_RE, so embedding is safe.
+        # 版本字符串已由 FILE_NAME_RE 校验，因此拼接是安全的。
         script = (
             "BEGIN IMMEDIATE;\n"
             + sql
@@ -84,7 +83,7 @@ def run_migrations(conn: sqlite3.Connection, directory: Path | None = None) -> l
             try:
                 conn.execute("ROLLBACK")
             except sqlite3.OperationalError:
-                pass  # nothing to roll back (e.g. parse error before BEGIN)
+                pass  # 无需回滚（例如 BEGIN 之前的解析错误）
             raise MigrationError(f"migration {version} failed: {exc}") from exc
         ran.append(version)
 

@@ -1,4 +1,4 @@
-"""Platform dictionary CRUD tests (list/filter/pagination/soft delete)."""
+"""平台字典 CRUD 测试（列表/筛选/分页/软删除）。"""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def test_platform_soft_delete_keeps_row(client, authed, db_conn: sqlite3.Connect
     created = make_platform(client, authed, name="待删平台")
     client.delete(f"/api/v1/platforms/{created['id']}?confirm=true", headers={"X-CSRF-Token": authed})
     row = db_conn.execute("SELECT deleted_at FROM platforms WHERE id = ?", (created["id"],)).fetchone()
-    assert row["deleted_at"] is not None  # soft delete: row preserved for trash
+    assert row["deleted_at"] is not None  # 软删除：行保留供回收站使用
 
 
 def test_delete_requires_confirm(client, authed):
@@ -55,7 +55,7 @@ def test_duplicate_name_rejected_then_allowed_after_delete(client, authed):
     first = client.get("/api/v1/platforms?kw=重复名").json()["data"]["items"][0]
     client.delete(f"/api/v1/platforms/{first['id']}?confirm=true", headers={"X-CSRF-Token": authed})
     recreated = client.post("/api/v1/platforms", json={"name": "重复名"}, headers={"X-CSRF-Token": authed})
-    assert recreated.status_code == 200  # partial unique index ignores soft-deleted rows
+    assert recreated.status_code == 200  # 部分唯一索引忽略已软删除的行
 
 
 def test_validation_errors(client, authed):
@@ -65,7 +65,7 @@ def test_validation_errors(client, authed):
     bad_rate = client.post("/api/v1/platforms", json={"name": "Y", "commission_rate": "200"},
                            headers={"X-CSRF-Token": authed})
     assert bad_rate.status_code == 400
-    # unknown fields are rejected to keep API/page/database definitions aligned
+    # 拒绝未知字段，以保持 API/页面/数据库三方定义一致
     assert client.post("/api/v1/platforms", json={"name": "Z", "bogus": 1},
                        headers={"X-CSRF-Token": authed}).status_code == 400
 

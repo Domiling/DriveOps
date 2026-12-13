@@ -1,4 +1,4 @@
-/* DriveOps admin UI - vanilla JS, no frameworks, no CDN. */
+/* DriveOps 管理界面 - 原生 JS，无框架，无 CDN。 */
 (function () {
   "use strict";
 
@@ -56,7 +56,7 @@
     });
   }
 
-  /* ---------- drawers ---------- */
+  /* ---------- 抽屉（drawer）---------- */
   function openDrawer(id) {
     var el = document.getElementById(id);
     if (!el) return;
@@ -186,7 +186,7 @@
   }
 
   function bindGenericActions() {
-    // user menu
+    // 用户菜单
     var userBtn = $("#user-btn");
     var menu = $("#user-menu");
     if (userBtn && menu) {
@@ -196,7 +196,7 @@
       });
       document.addEventListener("click", function () { menu.hidden = true; });
     }
-    // mobile nav
+    // 移动端导航
     var toggle = $("#nav-toggle");
     var sidebar = $("#sidebar");
     var backdrop = $("#backdrop");
@@ -212,7 +212,7 @@
         });
       }
     }
-    // change password + logout
+    // 修改密码 + 退出登录
     $all('[data-action="change-password"]').forEach(function (btn) {
       btn.addEventListener("click", function () {
         var modal = $("#pw-backdrop");
@@ -240,7 +240,7 @@
     }
   }
 
-  /* ---------- page: login ---------- */
+  /* ---------- 页面：登录 ---------- */
   function initLogin() {
     var form = $("#login-form");
     if (!form) return;
@@ -260,7 +260,7 @@
     });
   }
 
-  /* ---------- page: setup ---------- */
+  /* ---------- 页面：初始化设置 ---------- */
   function initSetup() {
     var form = $("#setup-form");
     if (!form) return;
@@ -288,7 +288,7 @@
     });
   }
 
-  /* ---------- page: shared (password modal) ---------- */
+  /* ---------- 页面：共用（修改密码弹窗）---------- */
   function initPasswordModal() {
     var form = $("#pw-form");
     if (!form) return;
@@ -316,7 +316,7 @@
     });
   }
 
-  /* ---------- page: platforms ---------- */
+  /* ---------- 页面：平台 ---------- */
   function initPlatforms() {
     var form = $("#platform-form");
     if (!form) return;
@@ -365,7 +365,7 @@
     });
   }
 
-  /* ---------- page: shifts ---------- */
+  /* ---------- 页面：班次 ---------- */
   function initShifts() {
     var form = $("#shift-form");
     if (!form) return;
@@ -410,7 +410,7 @@
     initShiftsBatch();
   }
 
-  /* ---------- page: shifts · whole-shift batch entry ---------- */
+  /* ---------- 页面：班次 · 整班批量录入 ---------- */
   var BATCH_START_ROWS = 3;
 
   function batchRowLabel(root) {
@@ -451,8 +451,8 @@
       var accepted = val(".b-accepted");
       var amount = val(".b-amount");
       var platform = val(".b-platform");
-      // completely blank rows are ignored; partially filled rows are kept so
-      // the server reports exactly which field is missing
+      // 完全空白的行直接忽略；只填了一部分的行保留提交，
+      // 由服务端精确指出缺失的字段
       if (!accepted && !amount && !platform && !val(".b-received") && !val(".b-note")) return;
       items.push({
         platform_id: platform ? parseInt(platform, 10) : null,
@@ -484,7 +484,7 @@
         resetBatchDrawer();
         var sel = $("#batch-shift");
         var date = btn.getAttribute("data-date");
-        // the select lists the 100 most recent shifts; older rows inject their date
+        // 下拉框只列出最近 100 个班次；更早的行把日期注入进来
         if (date && !sel.querySelector('option[value="' + date + '"]')) {
           var opt = document.createElement("option");
           opt.value = date;
@@ -492,14 +492,14 @@
           sel.appendChild(opt);
         }
         sel.value = date;
-        if (sel.value) sel.disabled = true;  // fixed shift opened from its row
+        if (sel.value) sel.disabled = true;  // 从该行打开的固定班次，禁止修改
         openDrawer("batch-drawer");
       });
     });
 
     $("#batch-add-row").addEventListener("click", addBatchRow);
 
-    // delegate: remove row / renumber remaining rows
+    // 事件委托：删除行 / 重新编号剩余行
     $("#batch-rows").addEventListener("click", function (e) {
       var btn = e.target.closest(".batch-remove");
       if (!btn) return;
@@ -538,7 +538,7 @@
     });
   }
 
-  /* ---------- page: orders ---------- */
+  /* ---------- 页面：订单 ---------- */
   function initOrders() {
     var form = $("#order-form");
     if (!form) return;
@@ -612,9 +612,9 @@
     });
   }
 
-  /* ---------- dictionary panels (expense categories / card types / tiers) ----------
-     All three share the same shape: id / name / [rate] / sort_order / remark /
-     enabled, so their drawer submit + toggle + delete bindings are one helper. */
+  /* ---------- 字典面板（支出类别 / 卡类型 / 折扣档）----------
+     三者结构相同：id / name / [rate] / sort_order / remark / enabled，
+     因此抽屉的提交 + 启停 + 删除绑定共用一个辅助函数。 */
   function bindDictPanel(opts) {
     var form = document.getElementById(opts.formId);
     if (!form) return;
@@ -660,7 +660,7 @@
     });
   }
 
-  /* ---------- page: expenses ---------- */
+  /* ---------- 页面：支出 ---------- */
   function initExpenses() {
     var form = $("#expense-form");
     if (!form) return;
@@ -711,7 +711,7 @@
     });
   }
 
-  /* ---------- page: cards ---------- */
+  /* ---------- 页面：卡 ---------- */
   function initCards() {
     var form = $("#card-form");
     if (!form) return;
@@ -781,7 +781,7 @@
     });
   }
 
-  /* ---------- page: trash ---------- */
+  /* ---------- 页面：回收站 ---------- */
   function initTrash() {
     $all('[data-action="trash-restore"]').forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -802,7 +802,7 @@
     });
   }
 
-  /* ---------- page: audit ---------- */
+  /* ---------- 页面：审计 ---------- */
   function initAudit() {
     $all('[data-action="audit-detail"]').forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -817,7 +817,7 @@
     });
   }
 
-  /* ---------- page: backup ---------- */
+  /* ---------- 页面：备份 ---------- */
   function initBackup() {
     var form = $("#backup-import-form");
     if (!form) return;
@@ -847,8 +847,8 @@
         if (!json || typeof json.ok !== "boolean") throw { message: T["js.unexpected"] || "bad response" };
         if (!json.ok) throw { message: json.error || "error" };
         toast((T["js.imported"] || "imported") + " · " + JSON.stringify(json.data.counts), "success");
-        // the login state is now whatever the snapshot had: the page guard
-        // sends us to /login when the old session is gone
+        // 登录状态现在取决于快照的内容：旧会话已失效时，
+        // 页面守卫会把我们送到 /login
         setTimeout(function () { window.location.href = "/backup"; }, 1500);
       }).catch(function (ex) {
         toast((T["js.save_failed"] || "save failed") + "：" + ex.message, "error");
@@ -857,7 +857,7 @@
     });
   }
 
-  /* ---------- page: accounts ---------- */
+  /* ---------- 页面：账户 ---------- */
   function initAccounts() {
     var tokenForm = $("#token-form");
     if (!tokenForm) return;
@@ -873,8 +873,8 @@
           if (pre) pre.textContent = item.token;
           if (tokenModal) {
             tokenModal.hidden = false;
-            // The list is stale (missing the new token); refresh once the
-            // user has copied the one-time plaintext and closed the modal.
+            // 列表已过期（缺少新 token）；等用户复制完一次性明文
+            // 并关闭弹窗后再刷新。
             $all("[data-close-modal]", tokenModal).forEach(function (btn) {
               btn.addEventListener("click", function () { window.location.reload(); }, { once: true });
             });
@@ -918,7 +918,7 @@
     }
   }
 
-  /* ---------- boot ---------- */
+  /* ---------- 启动 ---------- */
   document.addEventListener("DOMContentLoaded", function () {
     bindDrawerControls();
     bindGenericActions();

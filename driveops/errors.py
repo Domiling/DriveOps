@@ -1,12 +1,12 @@
-"""Centralized exception types mapped to the uniform API envelope."""
+"""集中式异常类型，映射到统一的 API 响应包。"""
 
 from __future__ import annotations
 
 
 class ApiError(Exception):
-    """Business error carrying an HTTP status and a localized message.
+    """业务错误，携带 HTTP 状态码与本地化后的消息。
 
-    Rendered by the global handler as:
+    由全局处理器渲染为：
         {"ok": false, "error": <message>, "code": <status_code>}
     """
 

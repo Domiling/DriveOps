@@ -1,9 +1,8 @@
-"""Shift CRUD.
+"""班次 CRUD。
 
-- A shift belongs to its departure date (work_date); one live shift per date.
-- end_time <= start_time means the shift ends on the next day (cross-midnight);
-  equal times are rejected at save time.
-- Deleting a shift soft-deletes its orders in the same transaction.
+- 班次归属其出门日期（work_date）；每个日期只能有一个存活班次。
+- end_time <= start_time 表示班次次日结束（跨午夜）；时间相等在保存时拒绝。
+- 删除班次会在同一事务里软删除其订单。
 """
 
 from __future__ import annotations
@@ -80,7 +79,7 @@ def get_with_stats(conn: sqlite3.Connection, work_date: str) -> dict:
 
 
 def _validate_fields(data: dict, *, base: dict | None = None) -> dict:
-    """Validate create/update payloads; returns the final merged column values."""
+    """校验创建/更新载荷；返回合并后的最终列值。"""
     merged = {
         "work_date": (base or {}).get("work_date"),
         "start_time": (base or {}).get("start_time"),
@@ -203,7 +202,7 @@ def delete(conn: sqlite3.Connection, *, actor: dict | None, work_date: str, conf
         order_rows = db.rows(
             conn.execute("SELECT * FROM orders WHERE shift_id = ? AND deleted_at IS NULL", (row["id"],))
         )
-        for order in order_rows:  # cascade soft-delete keeps trash coherent
+        for order in order_rows:  # 级联软删除，保持回收站数据一致
             conn.execute("UPDATE orders SET deleted_at = ?, updated_at = ? WHERE id = ?", (now, now, order["id"]))
             audit.record(conn, actor=actor, action="order.delete", entity_type="order", entity_id=order["id"],
                          before=order, ip=ip)

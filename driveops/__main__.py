@@ -1,4 +1,4 @@
-"""CLI entry point: `python -m driveops [serve | seed-demo | version]`."""
+"""CLI 入口：`python -m driveops [serve | seed-demo | version]`。"""
 
 from __future__ import annotations
 

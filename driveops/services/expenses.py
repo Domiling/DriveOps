@@ -1,12 +1,9 @@
-"""Vehicle expense records.
+"""车辆支出记录。
 
-Business rules (documented in README "统计口径"):
-- An expense has a required user-configurable category, an occurred date and
-  a non-negative amount; a shift link and a note are optional.
-- A disabled category cannot be used for NEW expenses; historical records
-  keep their category either way.
-- Deleting a shift does not cascade to expenses: the (optional) association
-  is preserved for the record's lifetime.
+业务规则（见 README「统计口径」）：
+- 每笔支出必须有用户可配置的类别、发生日期与非负金额；班次关联与备注可选。
+- 已停用的类别不能用于新建支出；历史记录无论哪种情况都保留其类别。
+- 删除班次不会级联到支出：记录存续期间始终保留（可选的）关联。
 """
 
 from __future__ import annotations
@@ -120,7 +117,7 @@ def list_expenses(
 
 
 def sum_range(conn: sqlite3.Connection, date_from: str, date_to: str) -> int:
-    """Total live-expense amount (minor units) for an inclusive date range."""
+    """指定含首尾日期范围内的存活支出合计（最小货币单位）。"""
     row = conn.execute(
         "SELECT COALESCE(SUM(amount_minor), 0) AS n FROM expenses"
         " WHERE deleted_at IS NULL AND occurred_date >= ? AND occurred_date <= ?",
@@ -159,7 +156,7 @@ def _parse_amount_minor(data: dict, *, decimals: int, require: bool) -> int:
         if data.get("amount") is None or data.get("amount") == "":
             raise ApiError(400, i18n.t("err.amount_required", field="支出金额"))
         return money.to_minor(money.parse_amount(data["amount"], decimals, field="支出金额"), decimals)
-    return -1  # caller merges with existing
+    return -1  # 由调用方与既有值合并
 
 
 def create(conn: sqlite3.Connection, *, actor: dict | None, cfg, data: dict, ip: str = "") -> dict:

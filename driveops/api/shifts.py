@@ -1,4 +1,4 @@
-"""Shift endpoints. Shifts are addressed by their departure date ({date})."""
+"""班次端点。班次以出车日期（{date}）定位。"""
 
 from __future__ import annotations
 

@@ -1,16 +1,14 @@
-"""Order CRUD with duplicate detection, whole-shift batch entry and settle.
+"""订单 CRUD：重复检测、整班批量录入与到账结算。
 
-Business rules (documented in README):
-- Orders must reference a live shift and a live platform.
-- A disabled platform cannot be used for NEW orders or platform re-assignment;
-  historical orders keep their association either way.
-- Order status is derived from data: received_amount IS NULL => "unsettled".
-- Duplicate check: same shift + platform + accepted time. A 409 with details is
-  returned unless the caller explicitly confirms (human confirmation).
-- Batch entry (whole shift): all rows validate first; any invalid row aborts
-  the whole batch, so a shift's orders are written all-or-nothing in one
-  transaction. In-batch conflicts (same platform + accepted time) are always
-  rejected because both rows are visible to the user.
+业务规则（见 README）：
+- 订单必须引用存活的班次与平台。
+- 已停用平台不能用于新建订单或重新指派平台；历史订单无论哪种情况都保留其关联。
+- 订单状态由数据推导：received_amount IS NULL 即为"未结算"。
+- 重复检测：同一班次 + 平台 + 接单时间。除非调用方明确确认（人工确认），
+  否则返回带明细的 409。
+- 整班批量录入：先校验全部行，任何一行无效即中止整批，因此一个班次的订单
+  在一个事务里全有或全无地写入。批内冲突（同平台 + 同接单时间）一律拒绝，
+  因为两行对用户均可见。
 """
 
 from __future__ import annotations
@@ -208,7 +206,7 @@ def _parse_money_fields(data: dict, *, decimals: int, require_amount: bool) -> t
             raise ApiError(400, i18n.t("err.amount_required", field="流水金额"))
         amount_minor = money.to_minor(money.parse_amount(data["amount"], decimals, field="流水金额"), decimals)
     else:
-        amount_minor = -1  # caller merges with existing
+        amount_minor = -1  # 由调用方与既有值合并
     received = data.get("received_amount")
     received_minor = None
     if received is not None and received != "":
@@ -246,10 +244,9 @@ def _conflict_detail(conflicts: list[dict]) -> str:
 
 
 def _validate_new_order(conn: sqlite3.Connection, cfg, shift: dict, data: dict) -> dict:
-    """Validate one to-be-created order against an already-resolved live shift.
+    """对照一个已解析的存活班次校验一条待创建订单。
 
-    Shared by single create and whole-shift batch entry. Returns normalized
-    column values without touching the database.
+    供单笔创建与整班批量录入共用。返回归一化后的列值，不触碰数据库。
     """
     platform = _validate_platform(conn, data.get("platform_id"), require_enabled=True)
     card_id = _validate_card(conn, data.get("card_id"))
@@ -328,9 +325,8 @@ def create_batch(
     conn: sqlite3.Connection, *, actor: dict | None, cfg, shift_date: object,
     items: object, ip: str = "",
 ) -> dict:
-    """Whole-shift batch entry: create many orders for one shift in a single
-    transaction. All rows are validated first - any invalid row aborts the
-    whole batch, so partial writes are impossible."""
+    """整班批量录入：在一个事务里为一个班次创建多条订单。先校验全部行，
+    任何一行无效即中止整批，因此不可能出现部分写入。"""
     if not shift_date:
         raise ApiError(400, i18n.t("err.shift_date_required"))
     parse_date_str(shift_date, field="班次日期")
@@ -358,8 +354,8 @@ def create_batch(
         values["_confirm"] = item.get("confirm_duplicate") is True
         validated.append(values)
 
-    # In-batch conflicts (same platform + accepted time) are always rejected:
-    # both rows are visible to the user, so there is nothing to confirm.
+    # 批内冲突（同平台 + 同接单时间）一律拒绝：
+    # 两行对用户均可见，不存在需要确认的情形。
     seen: dict[tuple[int, str], int] = {}
     for idx, values in enumerate(validated, start=1):
         key = (values["platform_id"], values["accepted_time"])
@@ -367,7 +363,7 @@ def create_batch(
             raise ApiError(400, i18n.t("err.batch_dup_rows", a=seen[key], b=idx))
         seen[key] = idx
 
-    # Database duplicates keep the human-confirmation rule of single creates.
+    # 数据库中已存在的重复项沿用单笔创建的人工确认规则。
     for idx, values in enumerate(validated, start=1):
         conflicts = find_duplicates(
             conn,
@@ -466,7 +462,7 @@ def update(conn: sqlite3.Connection, *, actor: dict | None, cfg, order_id: int, 
 
 
 def settle(conn: sqlite3.Connection, *, actor: dict | None, cfg, order_id: int, received_amount: object, ip: str = "") -> dict:
-    """Backfill the received amount (marks the order as settled)."""
+    """回填到账金额（订单随即标记为已结算）。"""
     if received_amount is None or received_amount == "":
         raise ApiError(400, i18n.t("err.amount_required", field="到账金额"))
     received_minor = money.to_minor(

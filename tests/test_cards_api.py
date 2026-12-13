@@ -1,4 +1,4 @@
-"""Card management API tests: cards + card types + discount tiers."""
+"""卡片管理 API 测试：卡片 + 卡类型 + 折扣档。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ TYPE_API = "/api/v1/card-types"
 TIER_API = "/api/v1/discount-tiers"
 
 
-# ------------------------------------------------------------ card types ----
+# ------------------------------------------------------------ 卡类型 ----
 
 def test_card_type_crud_and_dup(client, authed):
     card_type = make_card_type(client, authed, name="小时卡", sort_order=2)
@@ -38,7 +38,7 @@ def test_card_type_delete_requires_confirm(client, authed):
     assert "confirm" in refused.json()["error"]
 
 
-# -------------------------------------------------------- discount tiers ----
+# -------------------------------------------------------- 折扣档 ----
 
 def test_discount_tier_crud_and_rate_validation(client, authed):
     tier = make_discount_tier(client, authed, name="九折", rate="0.90")
@@ -54,7 +54,7 @@ def test_discount_tier_crud_and_rate_validation(client, authed):
     too_precise = client.post(TIER_API, json={"name": "无效3", "rate": "0.123"}, headers={"X-CSRF-Token": authed})
     assert too_precise.status_code == 400
 
-    # empty rate defaults to 1 (no discount)
+    # 留空 rate 默认为 1（无折扣）
     default_rate = client.post(TIER_API, json={"name": "无折扣档"}, headers={"X-CSRF-Token": authed})
     assert default_rate.status_code == 200
     assert default_rate.json()["data"]["rate"] == "1"
@@ -64,7 +64,7 @@ def test_discount_tier_crud_and_rate_validation(client, authed):
     assert patched.json()["data"]["rate"] == "0.85"
 
 
-# ----------------------------------------------------------------- cards ----
+# ----------------------------------------------------------------- 卡片 ----
 
 def test_card_crud_roundtrip(client, authed):
     platform = make_platform(client, authed)
@@ -117,7 +117,7 @@ def test_card_dictionary_references_validated(client, authed):
     assert missing_type.status_code == 400
     assert "卡类型" in missing_type.json()["error"]
 
-    # a disabled card type cannot be used for NEW cards
+    # 已停用的卡类型不能用于新建卡片
     client.patch(f"{TYPE_API}/{card_type['id']}", json={"enabled": False}, headers={"X-CSRF-Token": authed})
     disabled_type = client.post(CARD_API, json={"platform_id": platform["id"], "purchased_date": "2026-12-01",
                                                 "expires_date": "2027-01-01", "card_type_id": card_type["id"]},
@@ -125,7 +125,7 @@ def test_card_dictionary_references_validated(client, authed):
     assert disabled_type.status_code == 400
     assert "已停用" in disabled_type.json()["error"]
 
-    # a disabled platform cannot be used for NEW cards either
+    # 已停用的平台也不能用于新建卡片
     disabled_platform = client.post(CARD_API, json={"platform_id": 999, "purchased_date": "2026-12-01",
                                                     "expires_date": "2027-01-01"},
                                     headers={"X-CSRF-Token": authed})
@@ -147,7 +147,7 @@ def test_card_usage_count_and_order_reference_survives_delete(client, authed):
     deleted = client.delete(f"{CARD_API}/{card['id']}?confirm=true", headers={"X-CSRF-Token": authed})
     assert deleted.status_code == 200
 
-    # historical orders keep their card reference; label still resolves
+    # 历史订单保留卡片引用；标签仍可解析
     orders = client.get("/api/v1/orders", params={"shift_date": "2026-12-10"})
     order = orders.json()["data"]["items"][0]
     assert order["card_id"] == card["id"]
@@ -158,11 +158,11 @@ def test_card_list_filters(client, cfg, authed):
     platform = make_platform(client, authed)
     today = cfg.today_local()
     make_card(client, authed, platform["id"], (today - timedelta(days=20)).isoformat(),
-              (today + timedelta(days=5)).isoformat())   # active, inside window
+              (today + timedelta(days=5)).isoformat())   # 在用，窗口内
     make_card(client, authed, platform["id"], (today - timedelta(days=10)).isoformat(),
-              (today + timedelta(days=60)).isoformat())  # active, far away
+              (today + timedelta(days=60)).isoformat())  # 在用，距离到期远
     make_card(client, authed, platform["id"], (today - timedelta(days=30)).isoformat(),
-              (today - timedelta(days=1)).isoformat())   # expired
+              (today - timedelta(days=1)).isoformat())   # 已过期
 
     active = client.get(CARD_API, params={"status": "active"})
     assert len(active.json()["data"]["items"]) == 2

@@ -1,4 +1,4 @@
-"""Security primitive tests: password hashing, token hashing, strength rules."""
+"""安全原语测试：密码哈希、令牌哈希、强度规则。"""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def test_password_hash_roundtrip():
 def test_password_hash_is_salted():
     a = security.hash_password("same-password")
     b = security.hash_password("same-password")
-    assert a != b  # unique salt per hash
+    assert a != b  # 每次哈希使用独立盐值
 
 
 def test_malformed_hash_fails_closed():

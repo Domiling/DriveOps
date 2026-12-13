@@ -1,20 +1,18 @@
-"""Database backup export / import (single-file SQLite snapshots).
+"""数据库备份导出 / 导入（单文件 SQLite 快照）。
 
-Export writes a consistent snapshot of the live database through SQLite's
-online backup API (no downtime, WAL-safe) into a downloadable .db file.
+导出通过 SQLite 的 online backup API 生成运行中数据库的一致性快照
+（不停机，WAL 安全），写入可下载的 .db 文件。
 
-Import validates an uploaded snapshot before anything is touched:
-  1. it must be a readable SQLite database,
-  2. integrity_check must pass,
-  3. every DriveOps table must exist,
-  4. its applied migration versions must exactly match the ones this program
-     ships (otherwise the schema is incompatible -> refuse with a clear
-     message instead of importing a half-compatible dataset).
-The replacement itself uses the online backup API INTO the request's open
-connection, so no database file is swapped and it works on every platform.
-Import also restores the sessions table as it was at export time: sessions
-created after the export are gone (their holders must log in again), while
-the operator's own session typically survives.
+导入在真正改动任何数据前先校验上传的快照：
+  1. 必须是可读的 SQLite 数据库，
+  2. integrity_check 必须通过，
+  3. DriveOps 的每张表都必须存在，
+  4. 已应用的迁移版本必须与程序自带的完全一致（否则 schema 不兼容
+     -> 拒绝并给出明确提示，而不是导入一份半兼容的数据）。
+替换动作本身通过 online backup API 写入请求的打开连接，因此不发生
+数据库文件替换，在任何平台上都可用。
+导入还会按导出时的状态还原 sessions 表：导出之后新建的会话将消失
+（持有者需重新登录），操作者本人的会话通常得以保留。
 """
 
 from __future__ import annotations
@@ -28,8 +26,8 @@ from ..errors import ApiError
 
 BACKUP_MAX_BYTES = 200 * 1024 * 1024
 
-# Tables a complete DriveOps database must contain (0001_core + 0002_expenses
-# plus the migration bookkeeping tables).
+# 一个完整的 DriveOps 数据库必须包含的表（0001_core + 0002_expenses，
+# 外加迁移记账表）。
 REQUIRED_TABLES = {
     "schema_migrations", "app_settings",
     "users", "sessions",
@@ -40,7 +38,7 @@ REQUIRED_TABLES = {
 
 
 def export_snapshot(conn: sqlite3.Connection, target_path: str) -> None:
-    """Copy the live database into target_path (online backup API)."""
+    """把运行中的数据库复制到 target_path（online backup API）。"""
     dest = sqlite3.connect(target_path)
     try:
         conn.backup(dest)
@@ -49,7 +47,7 @@ def export_snapshot(conn: sqlite3.Connection, target_path: str) -> None:
 
 
 def _open_source(payload: bytes) -> tuple[sqlite3.Connection, str]:
-    """Materialize the upload into a temp file; caller MUST run _close_source."""
+    """把上传内容落盘为临时文件；调用方必须执行 _close_source。"""
     fd, path = tempfile.mkstemp(prefix="driveops-import-", suffix=".db")
     os.close(fd)
     try:
@@ -105,8 +103,8 @@ def import_database(conn: sqlite3.Connection, payload: bytes, *, actor: dict | N
                 declared=", ".join(sorted(declared)),
             ))
 
-        # Everything validated - replace the live contents through the open
-        # request connection. No file swapping: safe on Windows and POSIX.
+        # 全部校验通过后，通过请求的打开连接替换运行中的数据内容。
+        # 不做文件替换：在 Windows 与 POSIX 上都安全。
         src.backup(conn)
     finally:
         _close_source(src, src_path)

@@ -1,4 +1,4 @@
-"""Whole-shift batch entry tests: atomicity, per-row errors, duplicate rules."""
+"""整班批量录入测试：原子性、逐行报错、重复规则。"""
 
 from __future__ import annotations
 
@@ -44,13 +44,13 @@ def test_batch_creates_orders_atomically(client, authed, db_conn: sqlite3.Connec
     assert data["items"][1]["status"] == "settled"
     assert data["items"][2]["completed_time"] == "23:59"
 
-    # shift aggregates reflect the batch
+    # 班次聚合反映批量结果
     shift = client.get("/api/v1/shifts/2026-01-20").json()["data"]
     assert shift["order_count"] == 3
     assert shift["flow"] == "121.70"
     assert shift["received"] == "52.00"
 
-    # one audit entry per created order
+    # 每笔创建的订单一条审计记录
     rows = db_conn.execute(
         "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'order.create'"
     ).fetchone()
@@ -61,11 +61,11 @@ def test_batch_is_all_or_nothing_on_invalid_row(client, authed, db_conn: sqlite3
     ctx = _prepare(client, authed)
     response = _post_batch(client, authed, "2026-01-20", [
         _row(ctx["a"]["id"], "20:30", "40.00"),
-        _row(ctx["b"]["id"], "19:00", "10.00"),  # accepted before shift window
+        _row(ctx["b"]["id"], "19:00", "10.00"),  # 接单时间早于班次窗口
     ])
     assert response.status_code == 400
     assert "第 2 行" in response.json()["error"]
-    # nothing was written
+    # 未写入任何数据
     count = db_conn.execute("SELECT COUNT(*) AS n FROM orders").fetchone()["n"]
     assert count == 0
 
@@ -74,7 +74,7 @@ def test_batch_row_error_mentions_row_number(client, authed):
     ctx = _prepare(client, authed)
     response = _post_batch(client, authed, "2026-01-20", [
         _row(ctx["a"]["id"], "20:30", "40.00"),
-        _row(ctx["b"]["id"], "21:00", "abc"),  # bad amount
+        _row(ctx["b"]["id"], "21:00", "abc"),  # 金额非法
     ])
     assert response.status_code == 400
     assert "第 2 行" in response.json()["error"]
@@ -103,11 +103,11 @@ def test_batch_in_batch_duplicate_rows_rejected(client, authed):
     ctx = _prepare(client, authed)
     response = _post_batch(client, authed, "2026-01-20", [
         _row(ctx["a"]["id"], "21:00", "40.00"),
-        _row(ctx["a"]["id"], "21:00", "50.00"),  # same platform + accepted time
+        _row(ctx["a"]["id"], "21:00", "50.00"),  # 同平台 + 同接单时间
     ])
     assert response.status_code == 400
     assert "第 1 行" in response.json()["error"] and "第 2 行" in response.json()["error"]
-    # same time on a DIFFERENT platform is fine (duplicate rule is per platform)
+    # 同一时间在不同平台是允许的（重复规则按平台判定）
     ok = _post_batch(client, authed, "2026-01-20", [
         _row(ctx["a"]["id"], "21:00", "40.00"),
         _row(ctx["b"]["id"], "21:00", "50.00"),
@@ -156,6 +156,6 @@ def test_batch_rejects_unknown_fields(client, authed):
         json={"shift_date": "2026-01-20", "items": [_row(ctx["a"]["id"], oops=1)]},
         headers={"X-CSRF-Token": authed},
     )
-    # models are extra="forbid"; the global handler maps validation errors to 400
+    # 模型为 extra="forbid"；全局异常处理器将校验错误映射为 400
     assert response.status_code == 400
     assert "oops" in response.json()["error"]

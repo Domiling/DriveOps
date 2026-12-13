@@ -1,4 +1,4 @@
-"""Audit log endpoints (read-only)."""
+"""审计日志端点（只读）。"""
 
 from __future__ import annotations
 

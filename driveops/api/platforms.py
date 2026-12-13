@@ -1,4 +1,4 @@
-"""Platform dictionary endpoints."""
+"""平台字典端点。"""
 
 from __future__ import annotations
 

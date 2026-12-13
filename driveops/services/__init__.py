@@ -1,1 +1,1 @@
-"""Business service layer. Shared by API routes and server-rendered pages."""
+"""业务服务层。供 API 路由与服务端渲染页面共用。"""

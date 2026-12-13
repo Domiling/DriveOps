@@ -1,4 +1,4 @@
-"""Order endpoints, including settle (received-amount backfill)."""
+"""订单端点，含结算（回填实收金额 received_amount）。"""
 
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ def create_orders_batch(
     conn: sqlite3.Connection = Depends(get_db),
     user: dict = Depends(require_user),
 ) -> dict:
-    """Whole-shift batch entry: create many orders for one shift atomically."""
+    """整班批量录入：为一个班次原子性地创建多条订单。"""
     return ok(orders.create_batch(
         conn, actor=user, cfg=request.app.state.config,
         shift_date=payload.shift_date, items=[item.model_dump() for item in payload.items],

@@ -1,11 +1,9 @@
-"""API token issuance and management.
+"""API 令牌签发与管理。
 
-Tokens authenticate scripts via the X-API-Token header. Rules (README 安全设计):
-- The plaintext token is returned exactly once at creation; only its SHA-256
-  hash is stored, alongside a short display prefix.
-- Revocation and deletion are soft (revoked_at / deleted_at) so the audit
-  trail and history stay resolvable.
-- Token requests are not cookie-based: CSRF does not apply to them.
+令牌通过 X-API-Token 请求头为脚本做身份认证。规则（README 安全设计）：
+- 明文令牌仅在创建时返回一次；只存储其 SHA-256 哈希，另存一个简短的展示前缀。
+- 撤销与删除均为软操作（revoked_at / deleted_at），保证审计轨迹与历史可解析。
+- 令牌请求不走 Cookie：不适用 CSRF 规则。
 """
 
 from __future__ import annotations
@@ -73,7 +71,7 @@ def create(conn: sqlite3.Connection, *, actor: dict | None, data: dict, ip: str 
         token_id = cursor.lastrowid
 
     row = _get_live(conn, token_id)
-    # The plaintext never enters the audit trail or any stored snapshot.
+    # 明文令牌绝不进入审计日志或任何持久化快照。
     audit.record(conn, actor=actor, action="token.create", entity_type="token", entity_id=token_id,
                  after={"name": name, "prefix": prefix}, ip=ip)
     return {**_present(row), "token": plaintext}
@@ -97,8 +95,7 @@ def delete(conn: sqlite3.Connection, *, actor: dict | None, token_id: int, confi
         raise ApiError(400, i18n.t("err.confirm_required"))
     row = _get_live(conn, token_id)
     before = _present(row)
-    # api_tokens has no updated_at column (frozen M1 schema): soft delete only
-    # stamps deleted_at.
+    # api_tokens 没有 updated_at 列（已冻结的 M1 schema）：软删除只写 deleted_at。
     with db.tx(conn):
         conn.execute("UPDATE api_tokens SET deleted_at = ? WHERE id = ?", (utc_now_iso(), token_id))
     audit.record(conn, actor=actor, action="token.delete", entity_type="token", entity_id=token_id,
@@ -107,10 +104,10 @@ def delete(conn: sqlite3.Connection, *, actor: dict | None, token_id: int, confi
 
 
 def authenticate(conn: sqlite3.Connection, raw_token: object) -> dict | None:
-    """Resolve an X-API-Token value to a pseudo-user, or None.
+    """把 X-API-Token 的值解析为伪用户，失败返回 None。
 
-    Session-cookie users keep their user id; token callers act as a synthetic
-    actor named token:<name> so audit entries stay attributable.
+    会话 Cookie 用户沿用其用户 id；令牌调用方以名为 token:<name> 的合成
+    身份操作，保证审计条目仍可归因。
     """
     if not isinstance(raw_token, str) or not raw_token.strip():
         return None

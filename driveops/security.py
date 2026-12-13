@@ -1,4 +1,4 @@
-"""Security primitives: password hashing (scrypt), sessions, CSRF, tokens."""
+"""安全原语：密码哈希（scrypt）、会话、CSRF、令牌。"""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ PASSWORD_MAX = 128
 
 
 def hash_password(password: str) -> str:
-    """Hash a password with scrypt; parameters are embedded in the string."""
+    """用 scrypt 哈希密码；参数内嵌在结果字符串中。"""
     salt = secrets.token_bytes(16)
     dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=DKLEN)
     return "scrypt${}${}${}${}${}".format(
@@ -31,7 +31,7 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, stored: str) -> bool:
-    """Constant-time verification; malformed hashes always fail."""
+    """常数时间校验；格式不合法的哈希一律失败。"""
     try:
         algo, n, r, p, salt_b64, dk_b64 = stored.split("$")
         if algo != "scrypt":
@@ -55,7 +55,7 @@ def new_session_id() -> str:
 
 
 def hash_token(value: str) -> str:
-    """SHA-256 for session ids / API tokens; plaintext never stored."""
+    """对 session id / API 令牌使用 SHA-256；绝不存明文。"""
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
@@ -68,6 +68,6 @@ def constant_time_equals(a: str, b: str) -> bool:
 
 
 def new_api_token() -> tuple[str, str, str]:
-    """Return (plaintext, hash, display_prefix). Only the hash is persisted."""
+    """返回（明文、哈希、展示前缀）。只有哈希会持久化。"""
     raw = "do_" + secrets.token_urlsafe(24)
     return raw, hash_token(raw), raw[:8]

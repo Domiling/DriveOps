@@ -1,4 +1,4 @@
-"""System endpoints: health, version; upgrade endpoints designed but stubbed (M1)."""
+"""系统端点：health、version；升级端点已设计但为占位实现（M1）。"""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api/v1/system", tags=["system"])
 
 @router.get("/health")
 def health(conn: sqlite3.Connection = Depends(get_db)) -> dict:
-    """Liveness + database check. Public so load balancers can probe it."""
+    """存活探针 + 数据库检查。公开访问，便于负载均衡器探测。"""
     try:
         applied = len(migrations.applied_versions(conn))
         declared = len(migrations.migration_files(migrations.DEFAULT_MIGRATIONS_DIR))
@@ -46,7 +46,7 @@ def version() -> dict:
 
 @router.get("/update-check")
 def update_check() -> dict:
-    """Designed but not implemented in M1 - see README "升级" architecture section."""
+    """M1 阶段已设计但未实现 - 见 README「升级」架构一节。"""
     raise ApiError(501, i18n.t("err.upgrade_unavailable"))
 
 

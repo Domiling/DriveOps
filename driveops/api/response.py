@@ -1,8 +1,8 @@
-"""Uniform API envelope helpers.
+"""统一的 API 响应包辅助函数。
 
-Every /api/v1 response is exactly one of:
+每个 /api/v1 响应必然是以下二者之一：
     {"ok": true,  "data": ...}
-    {"ok": false, "error": "...", "code": <http status>}
+    {"ok": false, "error": "...", "code": <http 状态码>}
 """
 
 from __future__ import annotations

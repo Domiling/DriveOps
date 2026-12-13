@@ -1,8 +1,7 @@
-"""Audit log queries (read-only surface).
+"""审计日志查询（只读接口）。
 
-Writes happen exclusively through audit.record(); this module only exposes
-filterable listings for the audit page and the API. Snapshots stored as JSON
-strings are parsed before presentation.
+写入只通过 audit.record() 进行；本模块仅为审计页面和 API 提供可筛选的
+列表查询。以 JSON 字符串存储的快照在展示前先解析。
 """
 
 from __future__ import annotations

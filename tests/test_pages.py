@@ -1,4 +1,4 @@
-"""Page rendering tests: auth guards, setup flow, page content, static assets."""
+"""页面渲染测试：登录守卫、初始化流程、页面内容、静态资源。"""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def test_workbench_after_setup(client, authed):
     assert page.status_code == 200
     assert "工作台" in page.text
     assert "本月" in page.text
-    # no admin yet -> client fixture created one, so workbench is served
+    # 尚无管理员时 -> client fixture 会创建一个，所以工作台正常渲染
 
 
 def test_admin_pages_render(client, authed):
@@ -79,7 +79,7 @@ def test_admin_pages_render(client, authed):
 
 
 def test_reports_tabs_render(client, cfg, authed):
-    """All three report tabs render server-side with real aggregate figures."""
+    """三个报表页签全部在服务端渲染出真实聚合数据。"""
     platform = make_platform(client, authed, name="页面报表平台")
     make_shift(client, authed, "2026-03-05", start="20:00", end="02:00")
     make_order(client, authed, "2026-03-05", platform["id"],
@@ -105,14 +105,14 @@ def test_reports_tabs_render(client, cfg, authed):
 
 
 def test_reports_bad_query_falls_back(client, authed):
-    """Bad manual month input renders the page with defaults, not a JSON error."""
+    """手输的非法月份渲染默认页面，而不是返回 JSON 错误。"""
     page = client.get("/reports?tab=monthly&month=2026-99")
     assert page.status_code == 200
     assert "月度结算" in page.text
 
 
 def test_expense_and_card_pages_render_with_data(client, cfg, authed):
-    """Pages must render rows with real dates (status derivation, money columns)."""
+    """页面必须用真实日期渲染行（状态推导、金额列）。"""
     platform = make_platform(client, authed)
     today = cfg.today_local()
     make_card(client, authed, platform["id"], (today - timedelta(days=5)).isoformat(),
@@ -122,7 +122,7 @@ def test_expense_and_card_pages_render_with_data(client, cfg, authed):
 
     cards_page = client.get("/cards")
     assert cards_page.status_code == 200
-    assert "有效" in cards_page.text  # expiry status derived against today
+    assert "有效" in cards_page.text  # 到期状态基于当天日期推导
 
     expenses_page = client.get("/expenses")
     assert expenses_page.status_code == 200

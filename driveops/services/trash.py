@@ -1,24 +1,23 @@
-"""Trash: soft-deleted rows, restore and purge.
+"""回收站：软删除行、恢复与彻底清除。
 
-Every business delete is a soft delete (deleted_at is set, the row stays).
-This module provides the trash surface on top of that invariant:
-- summary / list: one aggregated feed across all soft-deletable tables
-- restore: back to live (deleted_at = NULL) after conflict checks
-- purge: physical removal of an ALREADY soft-deleted row, audited
+每项业务删除都是软删除（写 deleted_at，行保留）。本模块在这一不变式之上
+提供回收站能力：
+- summary / list：跨所有可软删除表的统一聚合视图
+- restore：经冲突检查后回到存活态（deleted_at = NULL）
+- purge：物理删除一条"已软删除"的行，并写入审计日志
 
-Restore rules (a restored row must be consistent with live data):
-- dictionaries restore only when no live row uses the same name
-- a shift restores only when its departure date has no live shift
-- an order restores only when both its shift and platform are live
-  (otherwise it would be invisible in the orders list, which joins them)
+恢复规则（恢复后的行必须与存活数据一致）：
+- 字典仅在无同名存活行时才可恢复
+- 班次仅在其出门日期没有存活班次时才可恢复
+- 订单在其班次与平台均存活时才可恢复
+  （否则在订单列表中会因 JOIN 而不可见）
 
-Purge reference rules (checked against live AND soft-deleted rows, so that
-historical associations always stay resolvable):
-- order / expense: no dependents -> purgeable
-- shift: cascade-purges its orders (a deleted shift's orders are all in the
-  trash by the delete-cascade rule) but refuses while expenses reference it
-- platform / card / card_type / discount_tier / expense_category: refuse
-  while any referencing rows exist
+彻底清除的引用规则（对存活行与软删除行同时检查，保证历史关联始终可解析）：
+- order / expense：无依赖行 -> 可清除
+- shift：级联清除其订单（按删除级联规则，被删班次的订单应全部在回收站中），
+  但只要有支出引用它就拒绝
+- platform / card / card_type / discount_tier / expense_category：只要存在
+  引用行就拒绝
 """
 
 from __future__ import annotations
@@ -29,15 +28,15 @@ from .. import audit, db, i18n
 from ..errors import ApiError
 from ..timeutil import utc_now_iso
 
-# Display/listing order of entity types (also used for page filters).
+# 实体类型的展示/列表顺序（也用于页面筛选）。
 ENTITY_ORDER = (
     "order", "shift", "platform", "expense", "expense_category",
     "card", "card_type", "discount_tier",
 )
 
-# One SELECT per entity producing the unified feed shape:
-# (entity, id, label, extra, deleted_at). Table names are fixed strings from
-# this module only - no user input ever reaches these fragments.
+# 每个实体一条 SELECT，产生统一的数据流形态：
+# (entity, id, label, extra, deleted_at)。表名均为本模块内的固定字符串——
+# 不会拼接任何用户输入。
 _ENTITIES: dict[str, str] = {
     "platform": """
         SELECT 'platform' AS entity, p.id AS id, p.name AS label,
@@ -110,7 +109,7 @@ def _resolve_entity(entity: str) -> str:
 
 
 def summary(conn: sqlite3.Connection) -> dict[str, int]:
-    """Per-entity counts of soft-deleted rows (for page/API summaries)."""
+    """各实体的软删除行数（供页面/API 概览使用）。"""
     counts: dict[str, int] = {}
     for key, table in _TABLES.items():
         counts[key] = conn.execute(
@@ -260,8 +259,8 @@ def purge(conn: sqlite3.Connection, *, actor: dict | None, entity: str, entity_i
     deleted_children = 0
     with db.tx(conn):
         if entity == "shift":
-            # Orders of a deleted shift are all soft-deleted (delete cascade),
-            # so they go away with their shift.
+            # 被删班次的订单应已全部软删除（删除级联），
+            # 因此随班次一并清除。
             cursor = conn.execute("DELETE FROM orders WHERE shift_id = ?", (entity_id,))
             deleted_children = cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
         conn.execute(f"DELETE FROM {table} WHERE id = ?", (entity_id,))

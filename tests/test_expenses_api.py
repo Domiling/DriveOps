@@ -1,4 +1,4 @@
-"""Expense & expense-category API tests: CRUD, validation, soft delete, audit."""
+"""支出与支出分类 API 测试：CRUD、校验、软删除、审计。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ CAT_API = "/api/v1/expense-categories"
 EXP_API = "/api/v1/expenses"
 
 
-# ------------------------------------------------------------ categories ----
+# ------------------------------------------------------------ 支出分类 ----
 
 def test_category_crud_roundtrip(client, authed):
     category = make_expense_category(client, authed, name="油费", sort_order=3, remark="fuel")
@@ -31,7 +31,7 @@ def test_category_crud_roundtrip(client, authed):
     listed = client.get(CAT_API, params={"include_disabled": True})
     assert listed.status_code == 200
     assert any(item["name"] == "充电" for item in listed.json()["data"]["items"])
-    # disabled entries are hidden from the default listing
+    # 默认列表中隐藏已停用的条目
     assert all(item["name"] != "充电" for item in client.get(CAT_API).json()["data"]["items"])
 
 
@@ -60,12 +60,12 @@ def test_category_delete_requires_confirm_and_soft_deletes(client, authed, db_co
     row = db_conn.execute("SELECT deleted_at FROM expense_categories WHERE id = ?", (category["id"],)).fetchone()
     assert row["deleted_at"] is not None
 
-    # soft-deleted name can be re-created (partial unique index on live rows)
+    # 软删除后的名称可以重建（对在用行的部分唯一索引）
     again = client.post(CAT_API, json={"name": "过路费"}, headers={"X-CSRF-Token": authed})
     assert again.status_code == 200
 
 
-# -------------------------------------------------------------- expenses ----
+# -------------------------------------------------------------- 支出 ----
 
 def test_expense_crud_roundtrip(client, authed):
     category = make_expense_category(client, authed, name="充电费")
@@ -87,7 +87,7 @@ def test_expense_crud_roundtrip(client, authed):
 
 
 def test_expense_requires_live_enabled_category(client, authed):
-    # category_id is a required model field -> the framework rejects its absence
+    # category_id 是模型必填字段 -> 框架会拒绝其缺失
     missing = client.post(EXP_API, json={"occurred_date": "2026-12-10", "amount": "10.00"},
                           headers={"X-CSRF-Token": authed})
     assert missing.status_code == 400
@@ -137,7 +137,7 @@ def test_expense_shift_link_and_shift_reference_survives_shift_delete(client, au
     created = make_expense(client, authed, category["id"], "2026-12-10", shift_date="2026-12-10")
     assert created["shift_date"] == "2026-12-10"
 
-    # deleting the shift does NOT cascade to expenses (association preserved)
+    # 删除班次不会级联到支出（关联保留）
     deleted = client.delete("/api/v1/shifts/2026-12-10?confirm=true", headers={"X-CSRF-Token": authed})
     assert deleted.status_code == 200
     got = client.get(f"{EXP_API}/{created['id']}")

@@ -1,1 +1,1 @@
-"""Web subpackage: server-rendered admin pages (Jinja2 + vanilla JS)."""
+"""Web 子包：服务端渲染的管理页面（Jinja2 + 原生 JS）。"""

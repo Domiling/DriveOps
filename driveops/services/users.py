@@ -1,4 +1,4 @@
-"""User accounts, setup, sessions and password management."""
+"""用户账号、初始化设置、会话与密码管理。"""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def create_admin(
     display_name: str = "",
     ip: str = "",
 ) -> dict:
-    """Initial administrator creation; only possible while no admin exists."""
+    """创建初始管理员；仅在任何管理员都不存在时可用。"""
     username = validate_username(username)
     security.validate_password_strength(password)
     display_name = (display_name or "").strip()[:USERNAME_MAX_DISPLAY]
@@ -92,12 +92,12 @@ def authenticate(conn: sqlite3.Connection, username: object, password: object) -
 
 
 def create_session(conn: sqlite3.Connection, cfg: Config, user_id: int, ip: str = "", user_agent: str = "") -> str:
-    """Create a persistent session; returns the raw cookie value."""
+    """创建持久会话；返回原始 Cookie 值。"""
     sid = security.new_session_id()
     now = utc_now_iso()
     expires = (datetime_from_iso(now) + timedelta(hours=cfg.session_lifetime_hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     with db.tx(conn):
-        # opportunistic cleanup of expired sessions (no scheduler involved)
+        # 顺带清理已过期的会话（不依赖任何定时任务）
         conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
         conn.execute(
             "INSERT INTO sessions(id_hash, user_id, created_at, expires_at, ip, user_agent) VALUES(?, ?, ?, ?, ?, ?)",
@@ -141,8 +141,8 @@ def delete_other_sessions(conn: sqlite3.Connection, user_id: int, keep_sid: str 
 
 
 def list_sessions(conn: sqlite3.Connection, user_id: int, current_sid: str | None = None) -> list[dict]:
-    """Active (non-expired) sessions of a user, newest first; the caller's own
-    session is flagged so the UI can mark it as "current"."""
+    """用户的活跃（未过期）会话，从新到旧；调用方自己的会话会被标记，
+    供界面标注为"当前"。"""
     current_hash = security.hash_token(current_sid) if current_sid else None
     now = utc_now_iso()
     rows = db.rows(
@@ -165,7 +165,7 @@ def list_sessions(conn: sqlite3.Connection, user_id: int, current_sid: str | Non
 
 
 def revoke_other_sessions(conn: sqlite3.Connection, *, user: dict, keep_sid: str | None, ip: str = "") -> int:
-    """Log out every other session of the user; returns how many were closed."""
+    """登出该用户的所有其他会话；返回关闭的会话数。"""
     keep_hash = security.hash_token(keep_sid) if keep_sid else None
     if keep_hash:
         closed = conn.execute(
@@ -204,7 +204,7 @@ def change_password(
             "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
             (security.hash_password(new_password), utc_now_iso(), user["id"]),
         )
-        # force re-login everywhere except the current session
+        # 除当前会话外，强制在所有位置重新登录
         delete_other_sessions(conn, user["id"], keep_session_sid)
 
     audit.record(

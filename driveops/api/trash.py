@@ -1,4 +1,4 @@
-"""Trash endpoints: aggregated soft-deleted feed, restore, purge."""
+"""回收站端点：软删除数据聚合列表、恢复、彻底清除。"""
 
 from __future__ import annotations
 

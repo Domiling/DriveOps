@@ -1,4 +1,4 @@
-"""Card type dictionary CRUD (user-configurable; nothing hard-coded)."""
+"""卡类型字典 CRUD（全部用户可配置，代码中无硬编码常量）。"""
 
 from __future__ import annotations
 

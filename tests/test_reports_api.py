@@ -1,8 +1,7 @@
-"""Report aggregate tests: monthly settlement, yearly breakdown, efficiency.
+"""报表聚合测试：月度结算、年度汇总、效率分析。
 
-Metric definitions are those documented in README 统计口径; the tests pin the
-math (including midnight-crossing shifts, unsettled orders and soft-deleted
-rows being excluded).
+指标口径即 README 统计口径 中文档化的定义；测试固定了具体计算
+（包括跨午夜班次、未结算订单，以及排除软删除行）。
 """
 
 from __future__ import annotations
@@ -12,7 +11,7 @@ from tests.conftest import (make_expense, make_expense_category, make_order,
 
 
 def _seed_month(client, authed) -> dict:
-    """One cross-midnight shift with 3 orders (2 settled) + 2 expenses."""
+    """一个跨午夜班次含 3 笔订单（2 笔已结算）+ 2 笔支出。"""
     platform_a = make_platform(client, authed, name="报表平台A")
     platform_b = make_platform(client, authed, name="报表平台B")
     make_shift(client, authed, "2026-03-05", start="20:00", end="02:00")  # 6h
@@ -21,7 +20,7 @@ def _seed_month(client, authed) -> dict:
     make_order(client, authed, "2026-03-05", platform_b["id"],
                accepted_time="22:00", amount="30.00", received_amount="30.00")
     make_order(client, authed, "2026-03-05", platform_a["id"],
-               accepted_time="23:30", amount="20.00")  # unsettled
+               accepted_time="23:30", amount="20.00")  # 未结算
 
     cat_fuel = make_expense_category(client, authed, name="油费")
     cat_food = make_expense_category(client, authed, name="餐费")
@@ -38,14 +37,14 @@ def test_monthly_report_math(client, authed):
     assert summary["month"] == "2026-03"
     assert summary["shift_count"] == 1
     assert summary["order_count"] == 3
-    assert summary["minutes"] == 360  # 20:00 -> 02:00 cross-midnight
+    assert summary["minutes"] == 360  # 20:00 -> 02:00 跨午夜
     assert summary["flow"] == "100.00"
     assert summary["received"] == "75.00"
     assert summary["expenses"] == "125.50"
-    assert summary["net"] == "-50.50"  # can be negative
+    assert summary["net"] == "-50.50"  # 可以为负
     assert summary["unsettled_count"] == 1
     assert summary["unsettled_flow"] == "20.00"
-    # hourly = 75 / 6h = 12.5
+    # 时薪 = 75 / 6h = 12.5
     assert summary["hourly"] == "12.5"
 
     platforms = {row["platform_name"]: row for row in data["by_platform"]}
@@ -67,7 +66,7 @@ def test_monthly_report_math(client, authed):
 
 def test_monthly_scopes_by_shift_date_and_excludes_deleted(client, authed):
     ctx = _seed_month(client, authed)
-    # an April order must not leak into the March report
+    # 四月的订单不应泄漏到三月报表
     make_shift(client, authed, "2026-04-02", start="20:00", end="22:00")
     make_order(client, authed, "2026-04-02", ctx["a"]["id"],
                accepted_time="21:00", amount="999.00")
@@ -76,7 +75,7 @@ def test_monthly_scopes_by_shift_date_and_excludes_deleted(client, authed):
     assert data["summary"]["order_count"] == 3
     assert data["summary"]["flow"] == "100.00"
 
-    # soft-deleted rows disappear from reports
+    # 软删除的行从报表中消失
     orders = client.get("/api/v1/orders?shift_date=2026-03-05").json()["data"]["items"]
     unsettled_id = next(o["id"] for o in orders if o["status"] == "unsettled")
     client.delete(f"/api/v1/orders/{unsettled_id}?confirm=true",
@@ -111,7 +110,7 @@ def test_monthly_invalid_month_rejected(client, authed):
 
 def test_yearly_report_math(client, authed):
     ctx = _seed_month(client, authed)
-    # a second month inside the same year
+    # 同一年的另一个月份
     make_shift(client, authed, "2026-04-10", start="19:00", end="23:00")  # 4h
     make_order(client, authed, "2026-04-10", ctx["a"]["id"],
                accepted_time="20:00", amount="120.00", received_amount="110.00")

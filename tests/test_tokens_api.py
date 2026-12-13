@@ -1,5 +1,5 @@
-"""API token tests: issuance (plaintext shown once), auth via X-API-Token,
-revoke/delete lifecycle, CSRF exemption and audit attribution."""
+"""API token 测试：签发（明文只展示一次）、X-API-Token 认证、
+吊销/删除生命周期、CSRF 豁免以及审计归属。"""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def test_token_create_returns_plaintext_once(client, authed, db_conn: sqlite3.Co
     assert created["prefix"] == created["token"][:8]
     assert created["status"] == "active"
 
-    # the plaintext must never be stored or echoed by the list endpoint
+    # 明文绝不能被存储，列表端点也不回显
     listed = client.get("/api/v1/tokens").json()["data"]["items"]
     assert len(listed) == 1
     assert "token" not in listed[0]
@@ -31,7 +31,7 @@ def test_token_create_returns_plaintext_once(client, authed, db_conn: sqlite3.Co
     assert row["token_hash"] != created["token"]
     assert len(row["token_hash"]) == 64  # sha256 hex
 
-    # audit record carries name/prefix only, never the plaintext
+    # 审计记录只包含名称/前缀，绝不含明文
     audit_row = db_conn.execute(
         "SELECT after_json FROM audit_log WHERE action = 'token.create'"
     ).fetchone()
@@ -60,17 +60,17 @@ def test_token_authenticates_requests(client, authed):
     platforms = client.get("/api/v1/platforms", headers={"X-API-Token": created["token"]})
     assert platforms.status_code == 200
 
-    # token-borne writes skip CSRF (not cookie-based) and are audited
+    # 凭借 token 的写操作跳过 CSRF（非基于 Cookie）并记录审计
     platform = make_platform(client, authed, name="令牌建的平台")
     assert platform["name"] == "令牌建的平台"
 
     write_via_token = client.post(
         "/api/v1/platforms", json={"name": "令牌写入平台"},
-        headers={"X-API-Token": created["token"]},  # no CSRF header at all
+        headers={"X-API-Token": created["token"]},  # 完全没有 CSRF 头
     )
     assert write_via_token.status_code == 200
 
-    # last_used_at is stamped on every authenticated call
+    # 每次通过认证的调用都会更新 last_used_at
     listed = client.get("/api/v1/tokens").json()["data"]["items"]
     assert listed[0]["last_used_at"] is not None
 
@@ -85,7 +85,7 @@ def test_revoked_token_rejected(client, authed):
     assert client.get("/api/v1/auth/me",
                       headers={"X-API-Token": created["token"]}).status_code == 401
 
-    # revoking twice is a clear 400, not a silent no-op
+    # 重复吊销返回明确的 400，而不是静默无操作
     again = client.post(f"/api/v1/tokens/{created['id']}/revoke",
                         headers={"X-CSRF-Token": authed})
     assert again.status_code == 400
@@ -98,15 +98,15 @@ def test_deleted_token_rejected(client, authed):
     assert response.status_code == 200
     assert client.get("/api/v1/auth/me",
                       headers={"X-API-Token": created["token"]}).status_code == 401
-    # soft-deleted: the row stays, but it leaves the list
+    # 软删除：行保留，但已从列表中移除
     assert client.get("/api/v1/tokens").json()["data"]["total"] == 0
     assert client.delete(f"/api/v1/tokens/{created['id']}",
-                         headers={"X-CSRF-Token": authed}).status_code == 400  # confirm required
+                         headers={"X-CSRF-Token": authed}).status_code == 400  # 需要 confirm 参数
 
 
 def test_unknown_and_bogus_tokens_are_401(client, authed):
-    # the client holds a valid session cookie; the bogus token header must
-    # still be the one used for auth -> 401
+    # 客户端持有有效的会话 Cookie；伪造的 token 头
+    # 仍必须作为认证依据 -> 401
     assert client.get("/api/v1/auth/me", headers={"X-API-Token": "do_wrong"}).status_code == 401
 
 

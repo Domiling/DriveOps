@@ -1,7 +1,6 @@
-"""Expense category dictionary CRUD (user-configurable; nothing hard-coded).
+"""支出类别字典 CRUD（全部用户可配置，代码中无硬编码常量）。
 
-Categories are the only grouping dimension for expenses, so reports can
-aggregate spending without inventing any category names in code.
+类别是支出唯一的分组维度，报表据此聚合开销，无需在代码中发明任何类别名。
 """
 
 from __future__ import annotations

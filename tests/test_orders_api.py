@@ -1,4 +1,4 @@
-"""Order CRUD tests: validations, duplicate confirmation, settle, soft delete."""
+"""订单 CRUD 测试：校验、重复确认、结算、软删除。"""
 
 from __future__ import annotations
 
@@ -35,12 +35,12 @@ def test_disabled_platform_cannot_take_new_orders(client, authed):
     assert response.status_code == 400
     assert "停用" in response.json()["error"]
 
-    # editing an existing order's OTHER fields keeps working (history preserved)
+    # 编辑已有订单的其他字段仍然可用（保留历史）
     order = make_order(client, authed, "2026-01-20", enabled["id"], amount="30.00")
     patched = client.patch(f"/api/v1/orders/{order['id']}", json={"note": "改备注"},
                            headers={"X-CSRF-Token": authed})
     assert patched.status_code == 200
-    # but re-assigning to the disabled platform is rejected
+    # 但重新指派到已停用平台会被拒绝
     reassigned = client.patch(f"/api/v1/orders/{order['id']}", json={"platform_id": disabled["id"]},
                               headers={"X-CSRF-Token": authed})
     assert reassigned.status_code == 400
@@ -67,28 +67,28 @@ def test_order_requires_live_shift_and_platform(client, authed):
 
 
 def test_time_window_validation(client, authed):
-    enabled, _ = _prepare(client, authed)  # shift 20:00 -> 02:00 (cross-midnight)
+    enabled, _ = _prepare(client, authed)  # 班次 20:00 -> 02:00（跨午夜）
 
-    # before window
+    # 窗口之前
     early = client.post("/api/v1/orders",
                         json={"shift_date": "2026-01-20", "platform_id": enabled["id"],
                               "accepted_time": "19:00", "amount": "10.00"},
                         headers={"X-CSRF-Token": authed})
     assert early.status_code == 400
-    # after window
+    # 窗口之后
     late = client.post("/api/v1/orders",
                        json={"shift_date": "2026-01-20", "platform_id": enabled["id"],
                              "accepted_time": "02:30", "amount": "10.00"},
                        headers={"X-CSRF-Token": authed})
     assert late.status_code == 400
-    # completed before accepted (same day side) -> invalid ordering
+    # 完成时间早于接单时间（同日侧）-> 顺序非法
     order_mismatch = client.post("/api/v1/orders",
                                  json={"shift_date": "2026-01-20", "platform_id": enabled["id"],
                                        "accepted_time": "23:00", "completed_time": "21:00",
                                        "amount": "10.00"},
                                  headers={"X-CSRF-Token": authed})
     assert order_mismatch.status_code == 400
-    # cross-midnight ordering is fine: 23:50 -> 00:10 next day
+    # 跨午夜顺序合法：23:50 -> 次日 00:10
     ok = client.post("/api/v1/orders",
                      json={"shift_date": "2026-01-20", "platform_id": enabled["id"],
                            "accepted_time": "23:50", "completed_time": "00:10",
@@ -130,7 +130,7 @@ def test_duplicate_detection_requires_confirmation(client, authed):
     )
     assert confirmed.status_code == 200
 
-    # different accepted time is not a duplicate
+    # 接单时间不同则不算重复
     other_time = client.post(
         "/api/v1/orders",
         json={"shift_date": "2026-01-20", "platform_id": enabled["id"],
@@ -145,7 +145,7 @@ def test_patch_update_and_duplicate_check_on_update(client, authed):
     order = make_order(client, authed, "2026-01-20", enabled["id"], accepted_time="21:00")
     make_order(client, authed, "2026-01-20", enabled["id"], accepted_time="21:30")
 
-    # moving this order onto a time already used by another order needs confirmation
+    # 把订单移动到另一订单已占用的时间需要确认
     conflict = client.patch(f"/api/v1/orders/{order['id']}", json={"accepted_time": "21:30"},
                             headers={"X-CSRF-Token": authed})
     assert conflict.status_code == 409
@@ -168,12 +168,12 @@ def test_settle_and_unsettle(client, authed):
     assert data["status"] == "settled"
     assert data["received_amount"] == "90.00"
 
-    # invalid settle amount rejected
+    # 非法结算金额被拒绝
     bad = client.post(f"/api/v1/orders/{order['id']}/settle",
                       json={"received_amount": "-1"}, headers={"X-CSRF-Token": authed})
     assert bad.status_code == 400
 
-    # explicit null in PATCH clears the received amount (back to unsettled)
+    # PATCH 中的显式 null 清空到账金额（回到未结算）
     cleared = client.patch(f"/api/v1/orders/{order['id']}", json={"received_amount": None},
                            headers={"X-CSRF-Token": authed})
     assert cleared.status_code == 200
@@ -224,7 +224,7 @@ def test_delete_order_soft_only(client, authed, db_conn: sqlite3.Connection):
     assert deleted.status_code == 200
 
     row = db_conn.execute("SELECT deleted_at FROM orders WHERE id = ?", (order["id"],)).fetchone()
-    assert row["deleted_at"] is not None  # M1: storage keeps the record for the trash module
+    assert row["deleted_at"] is not None  # M1：存储层保留记录供回收站模块使用
     assert client.get("/api/v1/orders").json()["data"]["total"] == 0
 
 
@@ -234,5 +234,5 @@ def test_deleted_platform_still_shown_in_history(client, authed):
     client.delete(f"/api/v1/platforms/{enabled['id']}?confirm=true", headers={"X-CSRF-Token": authed})
 
     row = client.get("/api/v1/orders").json()["data"]["items"][0]
-    assert row["platform_name"] == "订单平台A"  # association preserved
+    assert row["platform_name"] == "订单平台A"  # 关联保留
     assert row["platform_deleted"] is True

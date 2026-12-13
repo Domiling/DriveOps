@@ -1,11 +1,11 @@
-"""Centralized message catalog (Chinese first).
+"""集中式文案目录（中文优先）。
 
-All user-facing strings - templates, API error messages, JS toasts - live here
-so that adding another language later means adding one more catalog.
+所有用户可见字符串——模板、API 错误消息、JS toast——都集中在这里，
+这样将来新增语言只需再添加一份目录。
 
-Rules:
-- Keys are stable dotted identifiers; never inline user-facing text elsewhere.
-- `{placeholder}` interpolation uses str.format.
+规则：
+- 键为稳定的点分标识符；其他任何位置都不得内联用户可见文案。
+- `{placeholder}` 插值使用 str.format。
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from __future__ import annotations
 DEFAULT_LANG = "zh"
 
 ZH: dict[str, str] = {
-    # app / navigation
+    # 应用 / 导航
     "app.name": "DriveOps",
     "app.subtitle": "代驾经营管理系统",
     "nav.dashboard": "工作台",
@@ -28,7 +28,7 @@ ZH: dict[str, str] = {
     "nav.audit": "审计日志",
     "nav.backup": "备份与导入",
     "nav.accounts": "账号与令牌",
-    # common
+    # 通用
     "common.actions": "操作",
     "common.save": "保存",
     "common.cancel": "取消",
@@ -55,15 +55,15 @@ ZH: dict[str, str] = {
     "common.total": "共 {n} 条",
     "common.yes": "是",
     "common.no": "否",
-    # topbar
+    # 顶栏
     "topbar.logout": "退出登录",
     "topbar.change_password": "修改密码",
-    # login page
+    # 登录页
     "login.title": "登录 DriveOps",
     "login.username": "用户名",
     "login.password": "密码",
     "login.submit": "登录",
-    # setup page
+    # 初始化页
     "setup.title": "初始化系统",
     "setup.desc": "首次启动需要创建管理员账号。此账号用于日常登录，密码将被安全哈希存储，不存在默认密码。",
     "setup.username": "用户名",
@@ -71,14 +71,14 @@ ZH: dict[str, str] = {
     "setup.password": "密码（至少 8 位）",
     "setup.password2": "确认密码",
     "setup.submit": "完成初始化",
-    # password modal
+    # 修改密码弹窗
     "pw.title": "修改密码",
     "pw.current": "当前密码",
     "pw.new": "新密码（至少 8 位）",
     "pw.new2": "确认新密码",
     "pw.submit": "更新密码",
     "pw.ok": "密码已更新",
-    # dashboard
+    # 工作台
     "dash.title": "工作台",
     "dash.month_flow": "本月流水",
     "dash.month_received": "本月到账",
@@ -102,7 +102,7 @@ ZH: dict[str, str] = {
     "dash.demo_badge": "演示数据模式",
     "dash.empty_hint": "暂无班次数据。点击「新建班次」记录第一班。",
     "dash.view_all": "查看全部",
-    # shifts page
+    # 班次页
     "shifts.title": "班次管理",
     "shifts.date": "出门日期",
     "shifts.time": "出门 — 到家",
@@ -132,7 +132,7 @@ ZH: dict[str, str] = {
     "shifts.batch_row_label": "第 {n} 笔",
     "shifts.batch_dup_title": "检测到疑似重复订单",
     "shifts.batch_dup_hint": "请核对下方报错中提到的行，勾选对应行的「仍要保存」后重新提交。",
-    # orders page
+    # 订单页
     "orders.title": "订单管理",
     "orders.date": "班次日期",
     "orders.platform": "平台",
@@ -162,7 +162,7 @@ ZH: dict[str, str] = {
     "orders.dup_confirm": "确认这不是重复订单，仍要保存",
     "orders.deleted_platform": "（已删除）",
     "orders.disabled_platform": "（已停用）",
-    # platforms page
+    # 平台字典页
     "platforms.title": "平台字典",
     "platforms.name": "平台名称",
     "platforms.alias": "别名",
@@ -180,7 +180,7 @@ ZH: dict[str, str] = {
     "platforms.enable_label": "启用该平台（停用后不能用于新订单，历史订单不受影响）",
     "platforms.toggle_enable": "转为启用",
     "platforms.toggle_disable": "转为停用",
-    # expenses page
+    # 支出页
     "expenses.title": "支出记录",
     "expenses.date": "日期",
     "expenses.category": "分类",
@@ -205,7 +205,7 @@ ZH: dict[str, str] = {
     "expenses.category_delete_warn": "确认删除分类「{name}」？关联支出 {n} 笔，数据进入回收站（保留 30 天）。",
     "expenses.categories_title": "支出分类字典",
     "expenses.usage_count": "支出笔数",
-    # cards page
+    # 免佣卡页
     "cards.title": "免佣卡",
     "cards.kw": "关键词（备注 / 平台 / 卡类型）",
     "cards.card_count": "卡片数",
@@ -245,7 +245,7 @@ ZH: dict[str, str] = {
     "cards.tier_enable_label": "启用该档位（停用后不能用于新卡片，历史数据不受影响）",
     "cards.type_delete_warn": "确认删除卡类型「{name}」？关联卡片 {n} 张，数据进入回收站（保留 30 天）。",
     "cards.tier_delete_warn": "确认删除折扣档「{name}」？关联卡片 {n} 张，数据进入回收站（保留 30 天）。",
-    # reports page
+    # 报表页
     "reports.title": "数据报表",
     "reports.tab_monthly": "月度结算",
     "reports.tab_yearly": "年度汇总",
@@ -274,7 +274,7 @@ ZH: dict[str, str] = {
     "reports.totals": "合计",
     "reports.no_data": "该期间暂无数据",
     "platforms.delete_warn": "确认删除平台「{name}」？关联订单 {n} 笔，数据进入回收站（保留 30 天）。",
-    # trash page
+    # 回收站页
     "trash.title": "回收站",
     "trash.type": "类型",
     "trash.summary": "摘要",
@@ -294,7 +294,7 @@ ZH: dict[str, str] = {
     "trash.entity.card": "免佣卡",
     "trash.entity.card_type": "卡类型",
     "trash.entity.discount_tier": "折扣档",
-    # audit page
+    # 审计日志页
     "audit.title": "审计日志",
     "audit.time": "时间",
     "audit.user": "用户",
@@ -314,7 +314,7 @@ ZH: dict[str, str] = {
     "audit.date_to": "至",
     "audit.empty": "暂无审计记录",
     "audit.hint": "记录所有写操作的执行者、动作与数据前后值；密码、令牌等敏感字段自动脱敏。",
-    # backup page
+    # 备份与导入页
     "backup.title": "备份与导入",
     "backup.export_title": "导出备份",
     "backup.export_desc": "下载当前数据库的完整快照（SQLite 文件）。所有数据都在数据目录下；请定期把备份保存到安全位置，定时备份可由部署方用外部手段实现。",
@@ -324,7 +324,7 @@ ZH: dict[str, str] = {
     "backup.import_file": "选择备份文件（.db）",
     "backup.import_confirm": "我确认要覆盖当前全部数据（登录状态恢复为备份时的状态）",
     "backup.import_btn": "开始导入",
-    # accounts page
+    # 账号与令牌页
     "accounts.title": "账号与令牌",
     "accounts.info_title": "账号信息",
     "accounts.username": "用户名",
@@ -357,7 +357,7 @@ ZH: dict[str, str] = {
     "accounts.token_created_title": "令牌已创建",
     "accounts.token_created_hint": "请立即复制保存，此令牌只显示一次：",
     "accounts.token_delete_warn": "确认删除令牌「{name}」？使用该令牌的脚本将无法继续访问。",
-    # JS toasts / dialogs
+    # JS 提示 / 对话框
     "js.saved": "已保存",
     "js.deleted": "已删除",
     "js.save_failed": "保存失败",
@@ -371,7 +371,7 @@ ZH: dict[str, str] = {
     "js.revoked": "已吊销",
     "js.imported": "导入成功",
     "js.sessions_offline": "其他会话已下线",
-    # API errors
+    # API 错误
     "err.auth_required": "请先登录",
     "err.csrf": "CSRF 校验失败，请刷新页面后重试",
     "err.forbidden": "无权执行此操作",
@@ -449,7 +449,7 @@ _CATALOGS: dict[str, dict[str, str]] = {"zh": ZH}
 
 
 def t(key: str, **kwargs: object) -> str:
-    """Translate a key with optional placeholders. Unknown keys render as-is."""
+    """按 key 翻译文案，可选占位符插值。未知 key 原样返回。"""
     template = _CATALOGS[DEFAULT_LANG].get(key, key)
     if kwargs:
         return template.format(**kwargs)
@@ -457,5 +457,5 @@ def t(key: str, **kwargs: object) -> str:
 
 
 def client_catalog() -> dict[str, str]:
-    """Full catalog for client-side JS (small enough to embed)."""
+    """供客户端 JS 使用的完整目录（体积小，可直接内嵌）。"""
     return dict(_CATALOGS[DEFAULT_LANG])

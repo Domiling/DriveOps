@@ -1,4 +1,4 @@
-"""Authentication endpoints: csrf bootstrap, setup, login, logout, me, password."""
+"""认证相关端点：csrf 引导、setup、login、logout、me、password。"""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ class PasswordIn(BaseModel):
 
 @router.get("/csrf")
 def csrf_bootstrap(request: Request) -> dict:
-    """Issue (or return the existing) CSRF token so API-only clients can log in."""
+    """签发（或返回既有的）CSRF token，供纯 API 客户端登录使用。"""
     existing = request.cookies.get(CSRF_COOKIE)
     token = existing or security.new_csrf_token()
     response = ok({"token": token})

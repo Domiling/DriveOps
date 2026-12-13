@@ -1,8 +1,8 @@
-"""Backup endpoints: export a snapshot file, import a validated snapshot.
+"""备份端点：导出快照文件、导入已校验的快照。
 
-Import takes the raw file bytes as the request body (application/octet-stream)
-instead of multipart - that keeps the runtime dependency set at fastapi,
-uvicorn and jinja2 (AGENTS.md), and the browser JS posts the File directly.
+导入把原始文件字节作为请求体（application/octet-stream）传入，
+而不是 multipart——这样运行时依赖保持为 fastapi、uvicorn 和
+jinja2（见 AGENTS.md），浏览器端 JS 直接上传 File 对象即可。
 """
 
 from __future__ import annotations

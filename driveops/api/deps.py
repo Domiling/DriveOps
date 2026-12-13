@@ -1,4 +1,4 @@
-"""API dependencies and cookie helpers."""
+"""API 依赖项与 Cookie 辅助函数。"""
 
 from __future__ import annotations
 
@@ -29,8 +29,8 @@ def get_db(request: Request) -> Iterator[sqlite3.Connection]:
 
 
 def get_current_user(request: Request, conn: sqlite3.Connection = Depends(get_db)) -> dict | None:
-    """Resolve the caller: X-API-Token header first (script clients), then the
-    session cookie (browsers)."""
+    """解析调用方身份：优先 X-API-Token 头（脚本客户端），其次会话
+    Cookie（浏览器）。"""
     api_token = request.headers.get(API_TOKEN_HEADER)
     if api_token:
         return tokens_service.authenticate(conn, api_token)
@@ -52,7 +52,7 @@ def set_auth_cookies(response: Response, request: Request, sid: str) -> None:
     secure = cfg.cookie_secure_for(request.url.scheme)
     response.set_cookie(SESSION_COOKIE, sid, max_age=max_age, path="/", httponly=True,
                         samesite="lax", secure=secure)
-    # Keep an existing CSRF token stable across login so in-flight JS keeps working.
+    # 登录时保持已有 CSRF token 不变，使在途的 JS 请求继续有效。
     csrf_value = request.cookies.get(CSRF_COOKIE) or security.new_csrf_token()
     response.set_cookie(CSRF_COOKIE, csrf_value, max_age=max_age, path="/",
                         httponly=False, samesite="lax", secure=secure)

@@ -1,4 +1,4 @@
-"""Shift CRUD tests: uniqueness per date, cross-midnight duration, cascade delete."""
+"""班次 CRUD 测试：每日唯一性、跨午夜时长、级联删除。"""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def test_shift_aggregates_reflect_orders(client, authed):
     make_order(client, authed, "2026-01-18", platform["id"], accepted_time="21:00",
                amount="50.00", received_amount="45.00")
     make_order(client, authed, "2026-01-18", platform["id"], accepted_time="22:00",
-               amount="30.00")  # unsettled
+               amount="30.00")  # 未结算
 
     detail = client.get("/api/v1/shifts/2026-01-18").json()["data"]
     assert detail["order_count"] == 2
@@ -39,16 +39,16 @@ def test_one_shift_per_date(client, authed):
 
 
 def test_shift_validation(client, authed):
-    # invalid calendar date
+    # 非法的日历日期
     assert client.post("/api/v1/shifts",
                        json={"work_date": "2026-02-30", "start_time": "09:00", "end_time": "12:00"},
                        headers={"X-CSRF-Token": authed}).status_code == 400
-    # equal start/end is ambiguous -> rejected
+    # 开始与结束相同含义不明 -> 拒绝
     equal = client.post("/api/v1/shifts",
                         json={"work_date": "2026-01-12", "start_time": "09:00", "end_time": "09:00"},
                         headers={"X-CSRF-Token": authed})
     assert equal.status_code == 400
-    # bad time format
+    # 时间格式错误
     assert client.post("/api/v1/shifts",
                        json={"work_date": "2026-01-12", "start_time": "9:00", "end_time": "12:00"},
                        headers={"X-CSRF-Token": authed}).status_code == 400
@@ -67,7 +67,7 @@ def test_get_update_and_delete_shift(client, authed):
     assert patched.status_code == 200
     assert patched.json()["data"]["duration_minutes"] == 420
 
-    # rename the shift to another free date
+    # 将班次改名到另一个空闲日期
     moved = client.patch("/api/v1/shifts/2026-01-13", json={"work_date": "2026-01-14"},
                          headers={"X-CSRF-Token": authed})
     assert moved.status_code == 200
@@ -75,7 +75,7 @@ def test_get_update_and_delete_shift(client, authed):
     assert client.get("/api/v1/shifts/2026-01-14").status_code == 200
 
     assert client.delete("/api/v1/shifts/2026-01-14",
-                         headers={"X-CSRF-Token": authed}).status_code == 400  # needs confirm
+                         headers={"X-CSRF-Token": authed}).status_code == 400  # 需要 confirm
     deleted = client.delete("/api/v1/shifts/2026-01-14?confirm=true", headers={"X-CSRF-Token": authed})
     assert deleted.status_code == 200
     assert client.get("/api/v1/shifts/2026-01-14").status_code == 404
@@ -107,7 +107,7 @@ def test_delete_shift_cascades_to_orders(client, authed, db_conn: sqlite3.Connec
                                 (order["shift_id"],)).fetchone()
     order_row = db_conn.execute("SELECT deleted_at FROM orders WHERE id = ?", (order["id"],)).fetchone()
     assert shift_row["deleted_at"] is not None
-    assert order_row["deleted_at"] is not None  # soft-deleted together, nothing lost
+    assert order_row["deleted_at"] is not None  # 一起软删除，无数据丢失
 
     orders = client.get("/api/v1/orders").json()["data"]
     assert orders["total"] == 0

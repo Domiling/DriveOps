@@ -1,4 +1,4 @@
-"""SQLite access layer (WAL mode, foreign keys on, explicit transactions)."""
+"""SQLite 访问层（WAL 模式、外键开启、显式事务）。"""
 
 from __future__ import annotations
 
@@ -11,14 +11,12 @@ from .timeutil import utc_now_iso
 
 
 def connect(cfg: Config) -> sqlite3.Connection:
-    """Open a connection with the project-wide pragmas applied.
+    """打开连接并应用项目统一的 pragma 设置。
 
-    Threading note: FastAPI runs sync dependencies and endpoints in a thread
-    pool, so one request's connection may be touched by more than one worker
-    thread (strictly sequentially). check_same_thread=False allows that;
-    isolation comes from one-connection-per-request plus SQLite's own
-    serialized threading mode, and WAL + busy_timeout cover cross-request
-    contention.
+    线程说明：FastAPI 把同步依赖与端点跑在线程池中，因此同一个请求的连接
+    可能被多个工作线程触碰（严格串行）。check_same_thread=False 允许这种
+    用法；隔离性来自"每请求一个连接"加上 SQLite 自身的 serialized 线程
+    模式，WAL + busy_timeout 覆盖跨请求的争用。
     """
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(cfg.db_path, timeout=30, isolation_level=None, check_same_thread=False)
@@ -28,14 +26,14 @@ def connect(cfg: Config) -> sqlite3.Connection:
     try:
         conn.execute("PRAGMA journal_mode=WAL")
     except sqlite3.OperationalError:
-        pass  # e.g. exotic filesystems; not fatal
+        pass  # 例如某些特殊文件系统；非致命
     conn.execute("PRAGMA synchronous=NORMAL")
     return conn
 
 
 @contextmanager
 def tx(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
-    """Explicit IMMEDIATE transaction; rolls back on any error."""
+    """显式 IMMEDIATE 事务；任何异常都回滚。"""
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn
@@ -57,7 +55,7 @@ def one(cursor: sqlite3.Cursor) -> dict | None:
     return dict(row) if row is not None else None
 
 
-# --- tiny key/value store (used for internal flags; settings UI ships in M2) ---
+# --- 极简键值存储（用于内部开关；设置界面在 M2 提供）---
 def get_setting(conn: sqlite3.Connection, key: str) -> str | None:
     row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
     return row["value"] if row else None

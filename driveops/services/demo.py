@@ -1,9 +1,8 @@
-"""Neutral demo data seeding (evaluation only; never real business data).
+"""中性演示数据灌入（仅用于评估；绝非真实业务数据）。
 
-Platform names, rates, cards and shifts here are generic placeholders that the
-user can edit or delete. All dates are relative to "today" so the workbench
-always shows a meaningful current month. Refuses to run on a database that
-already contains business data.
+这里的平台名、费率、卡与班次均为通用占位内容，用户可编辑或删除。所有日期
+相对"今天"计算，使工作台始终能看到有意义的当月数据。数据库已含业务数据时
+拒绝执行。
 """
 
 from __future__ import annotations
@@ -21,7 +20,7 @@ from . import platforms as platforms_service
 from . import shifts as shifts_service
 from . import orders as orders_service
 
-# Neutral demo content - user-editable data, not code-level business rules.
+# 中性演示内容——用户可编辑的数据，而非代码级业务规则。
 _DEMO_PLATFORMS = [
     {"name": "平台A", "alias": "demo-a", "commission_rate": "10", "sort_order": 1, "remark": "演示数据，可编辑"},
     {"name": "平台B", "alias": "demo-b", "commission_rate": "8", "sort_order": 2, "remark": "演示数据，可编辑"},
@@ -31,7 +30,7 @@ _DEMO_CARD_TYPES = [
     {"name": "免佣卡", "sort_order": 1},
     {"name": "折扣卡", "sort_order": 2},
 ]
-_DEMO_SHIFTS = [  # (days_ago, start, end, note)
+_DEMO_SHIFTS = [  # (days_ago, 出门时间, 到家时间, 备注)
     (20, "18:30", "23:40", ""),
     (18, "19:00", "01:20", "跨午夜"),
     (15, "17:30", "22:10", ""),
@@ -40,7 +39,7 @@ _DEMO_SHIFTS = [  # (days_ago, start, end, note)
     (2, "18:40", "23:30", ""),
     (1, "17:50", "00:10", ""),
 ]
-_DEMO_ORDERS = {  # days_ago -> [(platform_index, accepted, completed, amount, received_or_None)]
+_DEMO_ORDERS = {  # days_ago -> [(平台序号, 接单, 完成, 金额, 到账或None)]
     20: [(0, "18:50", "19:30", "38.50", "34.65"), (1, "20:10", "20:50", "25.00", "23.00"),
          (2, "21:30", "22:10", "42.00", "42.00")],
     18: [(0, "19:20", "19:55", "56.00", "50.40"), (0, "21:00", "21:40", "45.50", "40.95"),
@@ -54,7 +53,7 @@ _DEMO_ORDERS = {  # days_ago -> [(platform_index, accepted, completed, amount, r
     1:  [(0, "18:10", "18:50", "52.00", "46.80"), (0, "20:00", "20:40", "39.90", "35.91"),
          (1, "22:10", "22:50", "27.60", None)],
 }
-_DEMO_CARDS = [  # (platform_index, card_type_index, purchased_days_ago, expires_in_days, cost, usage_limit)
+_DEMO_CARDS = [  # (平台序号, 卡类型序号, 购买距今天数, 剩余有效天数, 成本, 使用上限)
     (0, 0, 20, 10, "300.00", 20),
     (1, 1, 30, 40, "99.00", None),
 ]
@@ -62,7 +61,7 @@ _DEMO_EXPENSE_CATEGORIES = [
     {"name": "充电/油费", "sort_order": 1},
     {"name": "餐饮其他", "sort_order": 2},
 ]
-_DEMO_EXPENSES = [  # (days_ago, category_index, amount)
+_DEMO_EXPENSES = [  # (days_ago, 分类序号, 金额)
     (20, 0, "15.00"),
     (6, 0, "18.50"),
     (2, 0, "12.00"),

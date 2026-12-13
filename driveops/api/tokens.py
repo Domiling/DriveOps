@@ -1,4 +1,4 @@
-"""API token endpoints: list, create (plaintext shown once), revoke, delete."""
+"""API token 端点：列表、创建（明文仅展示一次）、吊销、删除。"""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Expense and expense-category endpoints."""
+"""支出与支出类别端点。"""
 
 from __future__ import annotations
 

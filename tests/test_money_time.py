@@ -1,4 +1,4 @@
-"""Money precision and shift-time calculation unit tests."""
+"""金额精度与班次时间计算的单元测试。"""
 
 from __future__ import annotations
 
@@ -62,18 +62,18 @@ class TestShiftTimes:
         assert not time_in_shift_window(time(2, 1), time(20, 0), time(2, 0))
 
     def test_order_times_validations(self):
-        check_order_times(time(20, 0), time(2, 0), time(23, 50), time(0, 10))  # ok
+        check_order_times(time(20, 0), time(2, 0), time(23, 50), time(0, 10))  # 合法
         with pytest.raises(ApiError):
-            check_order_times(time(20, 0), time(2, 0), time(19, 0), None)  # before window
+            check_order_times(time(20, 0), time(2, 0), time(19, 0), None)  # 窗口之前
         with pytest.raises(ApiError):
-            check_order_times(time(9, 0), time(18, 0), time(10, 0), time(9, 0))  # completed before accepted
+            check_order_times(time(9, 0), time(18, 0), time(10, 0), time(9, 0))  # 完成时间早于接单时间
         with pytest.raises(ApiError):
-            check_order_times(time(9, 0), time(18, 0), time(19, 0), None)  # after window
+            check_order_times(time(9, 0), time(18, 0), time(19, 0), None)  # 窗口之后
 
     def test_parse_helpers(self):
         assert parse_date_str("2026-02-15") == date(2026, 2, 15)
         with pytest.raises(ApiError):
-            parse_date_str("2026-02-30")  # invalid calendar date
+            parse_date_str("2026-02-30")  # 非法的日历日期
         with pytest.raises(ApiError):
             parse_date_str("20260215")
 

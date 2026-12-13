@@ -1,14 +1,12 @@
-"""Free-commission card management (M2).
+"""免佣卡管理（M2）。
 
-A card is purchased from a platform, belongs to an optional card type and
-discount tier, and can be referenced by orders (orders.card_id). Rules:
-- All referenced dictionaries/platforms must be live rows; dictionaries and
-  platforms that are disabled cannot be used for NEW cards (historical data
-  keeps its associations).
-- expires_date >= purchased_date is enforced with a clear error message
-  (the schema CHECK is only a safety net).
-- Deleting a card is a soft delete; orders referencing it keep the
-  association and their labels still resolve (same rule as platforms).
+卡从某个平台购入，归属可选的卡类型与折扣档，可被订单引用
+（orders.card_id）。规则：
+- 所有被引用的字典/平台必须是存活行；已停用的字典与平台不能用于新建卡
+  （历史数据保留其关联）。
+- 强制 expires_date >= purchased_date，并给出明确的错误信息
+  （schema 的 CHECK 只是兜底）。
+- 删除卡是软删除；引用它的订单保留关联，其标签仍可解析（与平台同规则）。
 """
 
 from __future__ import annotations
@@ -87,7 +85,7 @@ def list_cards(
     today: date,
     platform_id: int | None = None,
     card_type_id: int | None = None,
-    status: str | None = None,  # active | expired (derived from expires_date vs today)
+    status: str | None = None,  # active | expired（由 expires_date 与 today 推导）
     kw: str | None = None,
     limit: int = 20,
     offset: int = 0,
@@ -121,9 +119,9 @@ def list_cards(
 
 
 def list_expiring(conn: sqlite3.Connection, *, today: date, warn_days: int, limit: int = 10) -> list[dict]:
-    """Cards that expire within `warn_days` (already-expired live cards included).
+    """在 `warn_days` 内到期的卡（包含已过期但未删除的卡）。
 
-    Ordered by expiry date ascending so the most urgent card comes first.
+    按到期日期升序排列，最紧急的卡排在最前。
     """
     until = (today + timedelta(days=warn_days)).isoformat()
     rows = db.rows(
@@ -148,7 +146,7 @@ def list_expiring(conn: sqlite3.Connection, *, today: date, warn_days: int, limi
 
 
 def list_options(conn: sqlite3.Connection, limit: int = 200) -> list[dict]:
-    """Brief card list for order-form dropdowns."""
+    """供订单表单下拉框使用的简版卡列表。"""
     rows = db.rows(
         conn.execute(
             f"""
@@ -213,7 +211,7 @@ def _validate_dates(data: dict, *, base: dict | None) -> tuple[date, date]:
 
 
 def _validate_optional_fields(data: dict, *, base: dict | None) -> tuple[int, int | None, str]:
-    """Merge cost / usage_limit / note from `data` over `base` (row values)."""
+    """把 cost / usage_limit / note 从 `data` 合并到 `base`（行值）之上。"""
     if "cost" in data:
         if data.get("cost") is None or data.get("cost") == "":
             cost_minor = 0

@@ -1,4 +1,4 @@
-"""Migration framework tests: idempotency, failure behavior, schema integrity."""
+"""迁移框架测试：幂等性、失败行为、结构完整性。"""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def test_migrations_apply_and_are_idempotent(tmp_path):
         ran_second = migrations.run_migrations(conn)
 
         assert ran_first == ["0001_core", "0002_expenses"]
-        assert ran_second == []  # re-running must not re-apply or error
+        assert ran_second == []  # 重复执行不得重复应用或报错
 
         tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert EXPECTED_TABLES <= tables
@@ -43,14 +43,14 @@ def test_migrations_apply_and_are_idempotent(tmp_path):
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations")]
         assert versions == ["0001_core", "0002_expenses"]
 
-        # WAL mode is active for the database file
+        # 数据库文件启用 WAL 模式
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
     finally:
         conn.close()
 
 
 def test_second_app_boot_is_safe(tmp_path):
-    """Repeated startups (normal usage) must never duplicate schema objects."""
+    """重复启动（正常使用）绝不能重复创建结构对象。"""
     cfg = Config(data_dir=tmp_path / "data").finalize()
     with TestClient(create_app(cfg)):
         pass
@@ -65,7 +65,7 @@ def test_second_app_boot_is_safe(tmp_path):
 
 
 def test_broken_migration_aborts_startup(tmp_path, monkeypatch):
-    """A failing migration must stop startup with a clear error."""
+    """迁移失败必须以明确的错误中止启动。"""
     bad_dir = tmp_path / "migrations"
     bad_dir.mkdir()
     (bad_dir / "0001_broken.sql").write_text("CREATE TABLE totally_broken(", encoding="utf-8")

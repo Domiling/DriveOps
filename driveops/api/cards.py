@@ -1,4 +1,4 @@
-"""Card management endpoints: cards, card types, discount tiers."""
+"""卡管理端点：卡、卡类型、折扣档。"""
 
 from __future__ import annotations
 

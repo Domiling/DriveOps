@@ -1,8 +1,7 @@
-"""Discount tier dictionary CRUD (user-configurable; nothing hard-coded).
+"""折扣档字典 CRUD（全部用户可配置，代码中无硬编码常量）。
 
-A tier's `rate` is a fraction stored as canonical text (e.g. "0.90"). The
-column already exists in the frozen 0001 schema; this service only validates
-that user input stays inside (0, 1] with at most two decimals.
+档位的 `rate` 以规范化文本形式存储的小数（如 "0.90"）。该列在已冻结的
+0001 迁移中已存在；本服务只负责校验用户输入落在 (0, 1] 区间且最多两位小数。
 """
 
 from __future__ import annotations
@@ -42,7 +41,7 @@ def _validate_text(value: object, field: str, limit: int = FIELD_MAX) -> str:
 
 
 def parse_discount_rate(value: object) -> str:
-    """Parse a discount rate into canonical text; empty input means 1 (no discount)."""
+    """解析折扣率为规范化文本；空输入视为 1（不打折）。"""
     if value is None or (isinstance(value, str) and not value.strip()):
         return "1"
     if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):

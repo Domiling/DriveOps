@@ -1,4 +1,4 @@
-"""Backup export/import tests: snapshot download, validation gates, round-trip."""
+"""备份导出/导入测试：快照下载、校验门槛、往返一致性。"""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def test_import_requires_confirm(client, authed):
 
 
 def test_import_rejects_empty_and_garbage(client, authed):
-    assert _import(client, authed, b"").status_code == 400  # empty body
+    assert _import(client, authed, b"").status_code == 400  # 空请求体
 
     garbage = _import(client, authed, b"not a database at all")
     assert garbage.status_code == 400
@@ -109,8 +109,8 @@ def test_import_round_trip_restores_data(client, authed, db_conn: sqlite3.Connec
 
     content, _ = _export(client)
 
-    # mutate live data after the snapshot: an extra platform + a note change;
-    # logging in again also creates a session that the snapshot does not have
+    # 快照之后改动在用数据：新增一个平台 + 修改备注；
+    # 再次登录也会创建快照中没有的会话
     make_platform(client, authed, name="快照后新增")
     client.patch(f"/api/v1/platforms/{platform['id']}", json={"alias": "改过了"},
                  headers={"X-CSRF-Token": authed})
@@ -123,22 +123,22 @@ def test_import_round_trip_restores_data(client, authed, db_conn: sqlite3.Connec
     assert counts["orders"] == 1
     assert counts["expenses"] == 1
 
-    # snapshot state is back: new platform gone, alias reverted
+    # 恢复到快照状态：新增平台消失，alias 还原
     assert db_conn.execute(
         "SELECT COUNT(*) AS n FROM platforms WHERE name = '快照后新增'"
     ).fetchone()["n"] == 0
     row = db_conn.execute("SELECT alias FROM platforms WHERE id = ?", (platform["id"],)).fetchone()
     assert row["alias"] == ""
 
-    # sessions are replaced by the snapshot's sessions: the one created after
-    # the export is gone, the operator logs in again
+    # 会话被替换为快照中的会话：导出后创建的会话已消失，
+    # 操作者需要重新登录
     assert client.get("/api/v1/auth/me").status_code == 401
     relogin = client.post("/api/v1/auth/login", json={"username": "admin", "password": "secret12345"},
                           headers={"X-CSRF-Token": authed})
     assert relogin.status_code == 200
     assert client.get("/api/v1/auth/me").status_code == 200
 
-    # the import itself is audited in the imported dataset
+    # 导入操作本身在被导入的数据集中留有审计
     assert db_conn.execute(
         "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'backup.import'"
     ).fetchone()["n"] == 1

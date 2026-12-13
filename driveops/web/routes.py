@@ -1,8 +1,7 @@
-"""Server-rendered pages: setup, login, workbench, platforms, shifts, orders.
+"""服务端渲染页面：初始化、登录、工作台、平台字典、班次、订单。
 
-Pages reuse the same service layer as the API, so page data and API data can
-never diverge. Anonymous visitors are redirected to /login; /login forwards to
-/setup while no administrator exists.
+页面与 API 复用同一个服务层，因此页面数据与 API 数据永远一致。
+匿名访问重定向到 /login；在尚无管理员时 /login 会转发到 /setup。
 """
 
 from __future__ import annotations
@@ -33,7 +32,7 @@ def _require_login(user: dict | None) -> RedirectResponse | None:
 
 
 def _make_url_builder(request: Request):
-    """Build query URLs preserving current filters with optional overrides."""
+    """构造保留当前筛选条件、可叠加覆盖项的查询 URL。"""
 
     def url_for(offset: int | None = None, **overrides: object) -> str:
         params = {k: v for k, v in request.query_params.items() if v != ""}
@@ -133,8 +132,8 @@ def shifts_page(
         return redirect
     data = shifts.list_shifts(conn, date_from=date_from, date_to=date_to,
                               direction=direction, limit=limit, offset=offset)
-    # Options for the whole-shift batch-entry drawer. Rows are all NEW orders,
-    # so platforms are enabled-only (disabled ones cannot be used).
+    # 整班录入抽屉所需的下拉选项。行都是新订单，
+    # 因此平台只取启用中的（停用的不能用于新订单）。
     return render(
         request, "shifts.html",
         page_id="shifts", title="shifts.title", user=user,
@@ -261,7 +260,7 @@ def cards_page(
         platform_options=platforms.list_platforms(conn, include_disabled=True, limit=200)["items"],
         card_types=card_types_svc.list_card_types(conn, include_disabled=True, limit=200),
         discount_tiers=discount_tiers_svc.list_tiers(conn, include_disabled=True, limit=200),
-        today=cfg.today_local().isoformat(),  # ISO string: lexically comparable with expires_date
+        today=cfg.today_local().isoformat(),  # ISO 字符串：可与 expires_date 按字典序比较
         prev_offset=max(0, offset - limit),
         next_offset=offset + limit,
         has_prev=offset > 0,
@@ -296,8 +295,8 @@ def reports_page(
         else:
             data = reports.efficiency(conn, cfg, year_value)
     except ApiError:
-        # Bad manual query input (e.g. month=2026-99): fall back to defaults
-        # instead of rendering a JSON error page. The API keeps strict 400s.
+        # 手动输入的查询参数非法（如 month=2026-99）：回退到默认值，
+        # 而不是渲染 JSON 错误页。API 侧保持严格的 400。
         month_value = today.strftime("%Y-%m")
         year_value = today.year
         if tab == "monthly":
@@ -307,7 +306,7 @@ def reports_page(
         else:
             data = reports.efficiency(conn, cfg, year_value)
 
-    # Year picker: years present in data, plus the current one, newest first.
+    # 年份选择器：数据中出现过的年份加上当前年份，新在前。
     year_options = sorted(set(reports.available_years(conn)) | {str(year_value)}, reverse=True)
 
     return render(
@@ -367,7 +366,7 @@ def audit_page(
     data = auditlog.list_events(conn, action=action, username=username,
                                 date_from=date_from, date_to=date_to,
                                 limit=limit, offset=offset)
-    # Label lookup covering every audited entity type (incl. non-trash ones).
+    # 覆盖所有被审计实体类型（含非回收站类型）的标签映射。
     entity_labels = {key: i18n.t("trash.entity." + key) for key in trash.ENTITY_ORDER}
     entity_labels.update({
         "user": i18n.t("audit.entity.user"),

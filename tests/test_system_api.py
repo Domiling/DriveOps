@@ -1,4 +1,4 @@
-"""System endpoint tests: health, version, upgrade stubs (designed, not implemented)."""
+"""系统端点测试：健康检查、版本号、升级占位端点（仅设计，未实现）。"""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Auth API tests: setup, login, logout, me, password change, CSRF, cookies."""
+"""认证 API 测试：初始化、登录、登出、me、修改密码、CSRF、Cookie。"""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def test_setup_creates_admin_and_session(client, db_conn):
     assert me.status_code == 200
     assert me.json()["data"]["username"] == ADMIN_USERNAME
 
-    # password must never be stored in plaintext
+    # 密码绝不能以明文存储
     row = db_conn.execute("SELECT password_hash FROM users").fetchone()
     assert ADMIN_PASSWORD not in row["password_hash"]
     assert row["password_hash"].startswith("scrypt$")
@@ -43,7 +43,7 @@ def test_setup_only_once(client, csrf):
     second = client.post("/api/v1/auth/setup", json=body, headers={"X-CSRF-Token": token})
     assert second.status_code == 409
 
-    # after setup, the web /setup page redirects away (session is active -> workbench)
+    # 初始化之后，/setup 页面会重定向走（已有会话 -> 工作台）
     page = client.get("/setup", follow_redirects=False)
     assert page.status_code == 302
     assert page.headers["location"] == "/"
@@ -69,11 +69,11 @@ def test_login_flow_and_cookie_flags(client, csrf):
         headers={"X-CSRF-Token": csrf},
     )
     assert setup.status_code == 200
-    # log out the setup session
+    # 登出初始化时的会话
     client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
     assert client.get("/api/v1/auth/me").status_code == 401
 
-    # wrong password rejected with a generic message
+    # 错误密码返回通用错误信息
     wrong = client.post("/api/v1/auth/login",
                         json={"username": ADMIN_USERNAME, "password": "nope-nope"},
                         headers={"X-CSRF-Token": csrf})
@@ -97,16 +97,16 @@ def test_login_flow_and_cookie_flags(client, csrf):
 
 
 def test_csrf_required_for_cookie_writes(client, csrf):
-    """A session cookie without the CSRF header must be rejected."""
+    """持有会话 Cookie 但不带 CSRF 请求头必须被拒绝。"""
     client.post("/api/v1/auth/setup",
                 json={"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD},
                 headers={"X-CSRF-Token": csrf})
-    # no header at all
+    # 完全没有请求头
     assert client.post("/api/v1/platforms", json={"name": "X"}).status_code == 403
-    # header does not match cookie
+    # 请求头与 Cookie 不匹配
     assert client.post("/api/v1/platforms", json={"name": "X"},
                        headers={"X-CSRF-Token": "wrong-value"}).status_code == 403
-    # valid header passes
+    # 正确的请求头通过
     ok = client.post("/api/v1/platforms", json={"name": "X"}, headers={"X-CSRF-Token": csrf})
     assert ok.status_code == 200
 
@@ -134,7 +134,7 @@ def test_password_change_revokes_other_sessions(app, csrf):
                         headers={"X-CSRF-Token": token2}).status_code == 200
     assert client2.get("/api/v1/auth/me").status_code == 200
 
-    # wrong current password
+    # 当前密码错误
     bad = client1.post("/api/v1/auth/password",
                        json={"current_password": "wrong", "new_password": "newpass12345"},
                        headers={"X-CSRF-Token": token1})
@@ -145,7 +145,7 @@ def test_password_change_revokes_other_sessions(app, csrf):
                         headers={"X-CSRF-Token": token1})
     assert good.status_code == 200
 
-    # current session survives, other sessions are revoked
+    # 当前会话保留，其他会话被吊销
     assert client1.get("/api/v1/auth/me").status_code == 200
     assert client2.get("/api/v1/auth/me").status_code == 401
 

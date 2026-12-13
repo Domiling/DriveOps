@@ -1,4 +1,4 @@
-"""Trash API tests: aggregated soft-delete feed, restore rules, purge rules."""
+"""回收站 API 测试：软删除聚合视图、恢复规则、彻底删除规则。"""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def test_trash_feed_lists_soft_deleted_entities(client, authed):
     assert data["entities"]["platform"] == 1
     assert data["entities"]["shift"] == 1
 
-    # filter by entity type
+    # 按实体类型过滤
     only_platform = client.get("/api/v1/trash?entity=platform").json()["data"]
     assert only_platform["total"] == 1
     assert only_platform["items"][0]["label"] == "回收平台"
@@ -74,13 +74,13 @@ def test_restore_platform(client, authed, db_conn: sqlite3.Connection):
 def test_restore_name_conflict(client, authed):
     platform = make_platform(client, authed, name="冲突平台")
     _soft_delete(client, f"/api/v1/platforms/{platform['id']}", authed)
-    make_platform(client, authed, name="冲突平台")  # live row with the same name
+    make_platform(client, authed, name="冲突平台")  # 存在同名在用记录
 
     restored = client.post(f"/api/v1/trash/platform/{platform['id']}/restore",
                            headers={"X-CSRF-Token": authed})
     assert restored.status_code == 409
     assert "已存在" in restored.json()["error"]
-    # still in trash after the failed restore
+    # 恢复失败后仍留在回收站中
     assert _trash(client)["entities"]["platform"] == 1
 
 
@@ -101,7 +101,7 @@ def test_restore_order_requires_live_shift_and_platform(client, authed):
     make_shift(client, authed, "2026-03-11")
     order = make_order(client, authed, "2026-03-11", platform["id"], amount="30.00")
 
-    # deleting the shift cascades to the order
+    # 删除班次会级联删除订单
     _soft_delete(client, "/api/v1/shifts/2026-03-11", authed)
 
     blocked = client.post(f"/api/v1/trash/order/{order['id']}/restore",
@@ -109,7 +109,7 @@ def test_restore_order_requires_live_shift_and_platform(client, authed):
     assert blocked.status_code == 409
     assert "班次" in blocked.json()["error"]
 
-    # after the shift is back, the order restores fine
+    # 班次恢复后，订单可以正常恢复
     trash_items = _trash(client)["items"]
     shift_item = next(i for i in trash_items if i["entity"] == "shift")
     assert client.post(f"/api/v1/trash/shift/{shift_item['id']}/restore",
@@ -119,7 +119,7 @@ def test_restore_order_requires_live_shift_and_platform(client, authed):
                      headers={"X-CSRF-Token": authed})
     assert ok.status_code == 200
 
-    # and once the platform is deleted, restoring the order is blocked again
+    # 平台被删除后，恢复订单再次被阻止
     _soft_delete(client, f"/api/v1/platforms/{platform['id']}", authed)
     _soft_delete(client, f"/api/v1/orders/{order['id']}", authed)
     blocked2 = client.post(f"/api/v1/trash/order/{order['id']}/restore",
@@ -166,7 +166,7 @@ def test_purge_order_and_expense(client, authed, db_conn: sqlite3.Connection):
 
     assert db_conn.execute("SELECT COUNT(*) AS n FROM orders WHERE id = ?", (order["id"],)).fetchone()["n"] == 0
     assert db_conn.execute("SELECT COUNT(*) AS n FROM expenses WHERE id = ?", (expense["id"],)).fetchone()["n"] == 0
-    # audit entries survive the purge (trail is never purged)
+    # 审计记录在彻底删除后仍然保留（审计轨迹永不清除）
     assert db_conn.execute(
         "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'trash.purge'"
     ).fetchone()["n"] == 2
@@ -183,7 +183,7 @@ def test_purge_platform_with_references_refused(client, authed, db_conn: sqlite3
                             headers={"X-CSRF-Token": authed})
     assert refused.status_code == 409
     assert "订单" in refused.json()["error"]
-    # row must still be there (soft-deleted)
+    # 行必须仍在（软删除状态）
     row = db_conn.execute("SELECT deleted_at FROM platforms WHERE id = ?", (platform["id"],)).fetchone()
     assert row["deleted_at"] is not None
 
@@ -206,19 +206,19 @@ def test_purge_shift_cascades_orders_but_refuses_expenses(client, authed, db_con
     expense = make_expense(client, authed, category["id"], "2026-03-14",
                            shift_date="2026-03-14")
 
-    _soft_delete(client, "/api/v1/shifts/2026-03-14", authed)  # cascades to orders
+    _soft_delete(client, "/api/v1/shifts/2026-03-14", authed)  # 级联到订单
 
     trash_items = _trash(client)["items"]
     shift_item = next(i for i in trash_items if i["entity"] == "shift")
 
-    # expense still links to the shift -> purge refused
+    # 支出仍关联该班次 -> 拒绝彻底删除
     refused = client.delete(f"/api/v1/trash/shift/{shift_item['id']}?confirm=true",
                             headers={"X-CSRF-Token": authed})
     assert refused.status_code == 409
     assert "支出" in refused.json()["error"]
 
-    # soft-deleting the expense is not enough: the FK row must actually go
-    # away, so purge the expense from the trash first
+    # 仅软删除支出还不够：外键行必须真正消失，
+    # 所以先从回收站彻底删除该支出
     still_refused = client.delete(f"/api/v1/trash/shift/{shift_item['id']}?confirm=true",
                                   headers={"X-CSRF-Token": authed})
     assert still_refused.status_code == 409
@@ -235,7 +235,7 @@ def test_purge_shift_cascades_orders_but_refuses_expenses(client, authed, db_con
     for order_id in (order_a["id"], order_b["id"]):
         assert db_conn.execute("SELECT COUNT(*) AS n FROM orders WHERE id = ?", (order_id,)).fetchone()["n"] == 0
     assert db_conn.execute("SELECT COUNT(*) AS n FROM shifts").fetchone()["n"] == 0
-    # the expense was purged from the trash beforehand (FK requires it)
+    # 该支出已提前从回收站彻底删除（外键要求）
     assert db_conn.execute("SELECT COUNT(*) AS n FROM expenses WHERE id = ?", (expense["id"],)).fetchone()["n"] == 0
 
 
@@ -254,7 +254,7 @@ def test_purge_card_with_order_references_refused(client, authed):
                             headers={"X-CSRF-Token": authed})
     assert refused.status_code == 409
 
-    # card type is referenced by the (soft-deleted) card as well
+    # 卡类型同时也被（已软删除的）卡片引用
     _soft_delete(client, f"/api/v1/card-types/{card_type['id']}", authed)
     trash_items = _trash(client)["items"]
     type_item = next(i for i in trash_items if i["entity"] == "card_type")
@@ -279,7 +279,7 @@ def test_restore_and_purge_are_audited(client, authed, db_conn: sqlite3.Connecti
     assert "trash.purge" in actions
 
 
-# conftest import reuse
+# 复用 conftest 的导入
 from tests.conftest import make_card, make_card_type  # noqa: E402
 
 

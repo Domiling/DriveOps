@@ -1,14 +1,13 @@
-"""Workbench (dashboard) aggregates.
+"""工作台（dashboard）聚合。
 
-Everything is computed live from base data - no summary tables, no cached
-numbers. Money math uses integer minor units only (never float). Metric
-definitions (documented in README "统计口径"):
-- 在线时长: sum of shift durations (departure -> arrival, midnight-aware).
-- 时薪: current-month received total / current-month online hours.
-- 本月支出: sum of live expenses whose occurred_date is in the month.
-- 净入: current-month received total - current-month expense total.
-- 临期免佣卡: live cards expiring within the warn window (default 30 days,
-  overridable via the app_settings key `card_expiry_warn_days`).
+全部指标基于基础数据实时计算——没有汇总表，也没有缓存数字。金额运算只用
+整数最小货币单位（绝不使用 float）。指标定义（见 README「统计口径」）：
+- 在线时长：班次时长之和（出门 -> 到家，跨午夜可识别）。
+- 时薪：本月到账合计 ÷ 本月在线小时数。
+- 本月支出：occurred_date 落在本月的存活支出之和。
+- 净入：本月到账合计 - 本月支出合计。
+- 临期免佣卡：在警告窗口内到期的存活卡（默认 30 天，可通过 app_settings
+  的 `card_expiry_warn_days` 覆盖）。
 """
 
 from __future__ import annotations
@@ -27,7 +26,7 @@ CARD_WARN_DAYS_DEFAULT = 30
 
 
 def card_warn_days(conn: sqlite3.Connection) -> int:
-    """Expiry-warning window in days; data-derived with a documented default."""
+    """到期警告窗口（天）；取自数据，带有已文档化的默认值。"""
     raw = db.get_setting(conn, "card_expiry_warn_days")
     if raw is None or not raw.strip():
         return CARD_WARN_DAYS_DEFAULT
@@ -79,7 +78,7 @@ def workbench(conn: sqlite3.Connection, cfg) -> dict:
     totals = _month_order_totals(conn, month_from, month_to)
     total_minutes = _sum_durations(conn, month_from, month_to)
 
-    # hourly rate = received total / online hours, computed in Decimal
+    # 时薪 = 到账合计 ÷ 在线小时数，以 Decimal 计算
     hourly: str | None = None
     if total_minutes > 0:
         received_major = Decimal(totals["received_minor"]) / (Decimal(10) ** cfg.currency_decimals)

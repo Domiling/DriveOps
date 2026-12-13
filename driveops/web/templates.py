@@ -1,4 +1,4 @@
-"""Jinja2 template environment and render helper (server-side rendering)."""
+"""Jinja2 模板环境与渲染辅助（服务端渲染）。"""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ templates.env.filters.update(
 
 
 def render(request: Request, name: str, *, page_id: str, title: str, **ctx):
-    """Render a page with the shared context (i18n catalog, user, nav state)."""
+    """用共享上下文（i18n 目录、用户、导航状态）渲染页面。"""
     user = ctx.pop("user", None)
     context = {
         "request": request,
