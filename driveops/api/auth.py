@@ -117,3 +117,16 @@ def change_password(
         ip=request.client.host if request.client else "",
     )
     return ok({"updated": True})
+
+
+@router.post("/logout-others")
+def logout_others(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict = Depends(require_user),
+) -> dict:
+    closed = users.revoke_other_sessions(
+        conn, user=user, keep_sid=request.cookies.get("driveops_session"),
+        ip=request.client.host if request.client else "",
+    )
+    return ok({"closed": closed})

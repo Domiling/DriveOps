@@ -1,0 +1,23 @@
+{% extends "_shell.html" %}
+{% block page_id %}backup{% endblock %}
+{% block page_title %}{{ t('backup.title') }}{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="panel-head">{{ t('backup.export_title') }}</div>
+  <p class="muted">{{ t('backup.export_desc') }}</p>
+  <a class="btn primary" href="/api/v1/backup/export" download>{{ t('backup.export_btn') }}</a>
+</section>
+
+<section class="panel">
+  <div class="panel-head">{{ t('backup.import_title') }}</div>
+  <p class="muted">{{ t('backup.import_desc') }}</p>
+  <form id="backup-import-form" class="stack backup-import">
+    <label>{{ t('backup.import_file') }}
+      <input type="file" id="backup-import-file" accept=".db,application/octet-stream" required></label>
+    <label class="check"><input type="checkbox" id="backup-import-confirm"> {{ t('backup.import_confirm') }}</label>
+    <div class="form-actions">
+      <button type="submit" class="btn danger" id="backup-import-btn" disabled>{{ t('backup.import_btn') }}</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

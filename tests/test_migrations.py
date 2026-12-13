@@ -18,6 +18,8 @@ EXPECTED_TABLES = {
     "card_types",
     "discount_tiers",
     "cards",
+    "expense_categories",
+    "expenses",
     "shifts",
     "orders",
     "audit_log",
@@ -32,14 +34,14 @@ def test_migrations_apply_and_are_idempotent(tmp_path):
         ran_first = migrations.run_migrations(conn)
         ran_second = migrations.run_migrations(conn)
 
-        assert ran_first == ["0001_core"]
+        assert ran_first == ["0001_core", "0002_expenses"]
         assert ran_second == []  # re-running must not re-apply or error
 
         tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert EXPECTED_TABLES <= tables
 
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations")]
-        assert versions == ["0001_core"]
+        assert versions == ["0001_core", "0002_expenses"]
 
         # WAL mode is active for the database file
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
@@ -57,7 +59,7 @@ def test_second_app_boot_is_safe(tmp_path):
     conn = db.connect(cfg)
     try:
         versions = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations")]
-        assert versions == ["0001_core"]
+        assert versions == ["0001_core", "0002_expenses"]
     finally:
         conn.close()
 

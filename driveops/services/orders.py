@@ -1,4 +1,4 @@
-"""Order CRUD with duplicate detection and settle (received-amount) support.
+"""Order CRUD with duplicate detection, whole-shift batch entry and settle.
 
 Business rules (documented in README):
 - Orders must reference a live shift and a live platform.
@@ -7,6 +7,10 @@ Business rules (documented in README):
 - Order status is derived from data: received_amount IS NULL => "unsettled".
 - Duplicate check: same shift + platform + accepted time. A 409 with details is
   returned unless the caller explicitly confirms (human confirmation).
+- Batch entry (whole shift): all rows validate first; any invalid row aborts
+  the whole batch, so a shift's orders are written all-or-nothing in one
+  transaction. In-batch conflicts (same platform + accepted time) are always
+  rejected because both rows are visible to the user.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from ..money import format_minor
 from ..timeutil import check_order_times, parse_date_str, parse_time_str, utc_now_iso
 
 NOTE_MAX = 200
+BATCH_MAX_ITEMS = 100
 SORT_KEYS = {"shift_date": "s.work_date", "accepted": "o.accepted_time", "amount": "o.amount_minor"}
 
 
@@ -240,10 +245,12 @@ def _conflict_detail(conflicts: list[dict]) -> str:
     return f"#{first['id']} {first['shift_date']} {first['platform_name']} {first['accepted_time']} ¥{first['amount']}"
 
 
-def create(
-    conn: sqlite3.Connection, *, actor: dict | None, cfg, data: dict, ip: str = ""
-) -> dict:
-    shift = _resolve_shift(conn, data)
+def _validate_new_order(conn: sqlite3.Connection, cfg, shift: dict, data: dict) -> dict:
+    """Validate one to-be-created order against an already-resolved live shift.
+
+    Shared by single create and whole-shift batch entry. Returns normalized
+    column values without touching the database.
+    """
     platform = _validate_platform(conn, data.get("platform_id"), require_enabled=True)
     card_id = _validate_card(conn, data.get("card_id"))
 
@@ -263,11 +270,35 @@ def create(
         raise ApiError(400, i18n.t("err.field_too_long", field="备注", n=NOTE_MAX))
     note = note.strip()
 
+    return {
+        "platform_id": platform["id"],
+        "card_id": card_id,
+        "accepted_time": data["accepted_time"],
+        "completed_time": completed_raw or None,
+        "amount_minor": amount_minor,
+        "received_minor": received_minor,
+        "note": note,
+    }
+
+
+_INSERT_SQL = (
+    "INSERT INTO orders(shift_id, platform_id, card_id, accepted_time, completed_time,"
+    " amount_minor, received_minor, note, created_at, updated_at)"
+    " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+)
+
+
+def create(
+    conn: sqlite3.Connection, *, actor: dict | None, cfg, data: dict, ip: str = ""
+) -> dict:
+    shift = _resolve_shift(conn, data)
+    values = _validate_new_order(conn, cfg, shift, data)
+
     conflicts = find_duplicates(
         conn,
         shift_id=shift["id"],
-        platform_id=platform["id"],
-        accepted_time=data["accepted_time"],
+        platform_id=values["platform_id"],
+        accepted_time=values["accepted_time"],
         exclude_id=None,
     )
     confirm = data.get("confirm_duplicate") is True
@@ -278,11 +309,10 @@ def create(
     try:
         with db.tx(conn):
             cursor = conn.execute(
-                "INSERT INTO orders(shift_id, platform_id, card_id, accepted_time, completed_time,"
-                " amount_minor, received_minor, note, created_at, updated_at)"
-                " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (shift["id"], platform["id"], card_id, data["accepted_time"], completed_raw or None,
-                 amount_minor, received_minor, note, now, now),
+                _INSERT_SQL,
+                (shift["id"], values["platform_id"], values["card_id"], values["accepted_time"],
+                 values["completed_time"], values["amount_minor"], values["received_minor"],
+                 values["note"], now, now),
             )
             new_id = cursor.lastrowid
     except sqlite3.IntegrityError as exc:
@@ -292,6 +322,84 @@ def create(
     audit.record(conn, actor=actor, action="order.create", entity_type="order", entity_id=new_id,
                  after={**after, "confirm_duplicate": confirm}, ip=ip)
     return after
+
+
+def create_batch(
+    conn: sqlite3.Connection, *, actor: dict | None, cfg, shift_date: object,
+    items: object, ip: str = "",
+) -> dict:
+    """Whole-shift batch entry: create many orders for one shift in a single
+    transaction. All rows are validated first - any invalid row aborts the
+    whole batch, so partial writes are impossible."""
+    if not shift_date:
+        raise ApiError(400, i18n.t("err.shift_date_required"))
+    parse_date_str(shift_date, field="班次日期")
+
+    from . import shifts as shifts_service
+
+    shift = shifts_service.get_by_date(conn, shift_date)
+    if shift is None:
+        raise ApiError(400, i18n.t("err.shift_missing", date=shift_date))
+
+    if not isinstance(items, list) or not items:
+        raise ApiError(400, i18n.t("err.batch_empty"))
+    if len(items) > BATCH_MAX_ITEMS:
+        raise ApiError(400, i18n.t("err.batch_too_many", n=BATCH_MAX_ITEMS))
+
+    validated: list[dict] = []
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            raise ApiError(400, i18n.t("err.batch_row", n=idx,
+                                       message=i18n.t("err.validation", detail="item")))
+        try:
+            values = _validate_new_order(conn, cfg, shift, item)
+        except ApiError as exc:
+            raise ApiError(400, i18n.t("err.batch_row", n=idx, message=exc.message)) from None
+        values["_confirm"] = item.get("confirm_duplicate") is True
+        validated.append(values)
+
+    # In-batch conflicts (same platform + accepted time) are always rejected:
+    # both rows are visible to the user, so there is nothing to confirm.
+    seen: dict[tuple[int, str], int] = {}
+    for idx, values in enumerate(validated, start=1):
+        key = (values["platform_id"], values["accepted_time"])
+        if key in seen:
+            raise ApiError(400, i18n.t("err.batch_dup_rows", a=seen[key], b=idx))
+        seen[key] = idx
+
+    # Database duplicates keep the human-confirmation rule of single creates.
+    for idx, values in enumerate(validated, start=1):
+        conflicts = find_duplicates(
+            conn,
+            shift_id=shift["id"],
+            platform_id=values["platform_id"],
+            accepted_time=values["accepted_time"],
+            exclude_id=None,
+        )
+        if conflicts and not values["_confirm"]:
+            raise ApiError(409, i18n.t("err.batch_row_duplicate", n=idx,
+                                       detail=_conflict_detail(conflicts)))
+
+    now = utc_now_iso()
+    new_ids: list[int] = []
+    try:
+        with db.tx(conn):
+            for values in validated:
+                cursor = conn.execute(
+                    _INSERT_SQL,
+                    (shift["id"], values["platform_id"], values["card_id"], values["accepted_time"],
+                     values["completed_time"], values["amount_minor"], values["received_minor"],
+                     values["note"], now, now),
+                )
+                new_ids.append(cursor.lastrowid)
+    except sqlite3.IntegrityError as exc:
+        raise ApiError(400, i18n.t("err.conflict")) from exc
+
+    created = [get(conn, new_id) for new_id in new_ids]
+    for order in created:
+        audit.record(conn, actor=actor, action="order.create", entity_type="order",
+                     entity_id=order["id"], after=order, ip=ip)
+    return {"shift_date": shift_date, "created": len(created), "items": created}
 
 
 def update(conn: sqlite3.Connection, *, actor: dict | None, cfg, order_id: int, fields: dict, ip: str = "") -> dict:
@@ -389,32 +497,3 @@ def delete(conn: sqlite3.Connection, *, actor: dict | None, order_id: int, confi
     audit.record(conn, actor=actor, action="order.delete", entity_type="order", entity_id=order_id,
                  before=before, ip=ip)
     return {"deleted": True, "id": order_id}
-
-
-def list_card_options(conn: sqlite3.Connection, limit: int = 200) -> list[dict]:
-    """Brief card list for order-form dropdowns (full card management ships in M2)."""
-    rows = db.rows(
-        conn.execute(
-            """
-            SELECT c.id, c.expires_date, p.name AS platform_name, ct.name AS card_type_name
-            FROM cards c
-            LEFT JOIN platforms p ON p.id = c.platform_id
-            LEFT JOIN card_types ct ON ct.id = c.card_type_id
-            WHERE c.deleted_at IS NULL
-            ORDER BY c.expires_date ASC, c.id ASC
-            LIMIT ?
-            """,
-            (limit,),
-        )
-    )
-    return [
-        {
-            "id": r["id"],
-            "label": "{}{}（至 {}）".format(
-                r["platform_name"] or "?",
-                (" " + r["card_type_name"]) if r["card_type_name"] else "",
-                r["expires_date"],
-            ),
-        }
-        for r in rows
-    ]

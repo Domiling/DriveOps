@@ -28,6 +28,24 @@ class OrderIn(BaseModel):
     confirm_duplicate: bool = False
 
 
+class BatchItemIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    platform_id: int
+    card_id: int | None = None
+    accepted_time: str
+    completed_time: str | None = None
+    amount: str | float
+    received_amount: str | float | None = None
+    note: str = ""
+    confirm_duplicate: bool = False
+
+
+class OrderBatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    shift_date: str
+    items: list[BatchItemIn]
+
+
 class OrderPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     shift_id: int | None = None
@@ -89,6 +107,21 @@ def create_order(
 ) -> dict:
     return ok(orders.create(conn, actor=user, cfg=request.app.state.config,
                             data=payload.model_dump(), ip=request.client.host if request.client else ""))
+
+
+@router.post("/batch")
+def create_orders_batch(
+    payload: OrderBatchIn,
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict = Depends(require_user),
+) -> dict:
+    """Whole-shift batch entry: create many orders for one shift atomically."""
+    return ok(orders.create_batch(
+        conn, actor=user, cfg=request.app.state.config,
+        shift_date=payload.shift_date, items=[item.model_dump() for item in payload.items],
+        ip=request.client.host if request.client else "",
+    ))
 
 
 @router.patch("/{order_id}")

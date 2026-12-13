@@ -91,3 +91,51 @@ def make_order(client, csrf_token: str, shift_date: str, platform_id: int, **ove
     response = client.post("/api/v1/orders", json=payload, headers={"X-CSRF-Token": csrf_token})
     assert response.status_code == 200, response.text
     return response.json()["data"]
+
+
+def make_expense_category(client, csrf_token: str, name: str = "油费", **overrides) -> dict:
+    payload = {"name": name}
+    payload.update(overrides)
+    response = client.post("/api/v1/expense-categories", json=payload, headers={"X-CSRF-Token": csrf_token})
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+def make_expense(client, csrf_token: str, category_id: int, occurred_date: str, **overrides) -> dict:
+    payload = {
+        "category_id": category_id,
+        "occurred_date": occurred_date,
+        "amount": "20.00",
+    }
+    payload.update(overrides)
+    response = client.post("/api/v1/expenses", json=payload, headers={"X-CSRF-Token": csrf_token})
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+def make_card_type(client, csrf_token: str, name: str = "免佣卡", **overrides) -> dict:
+    payload = {"name": name}
+    payload.update(overrides)
+    response = client.post("/api/v1/card-types", json=payload, headers={"X-CSRF-Token": csrf_token})
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+def make_discount_tier(client, csrf_token: str, name: str = "九折档", **overrides) -> dict:
+    payload = {"name": name}
+    payload.update(overrides)
+    response = client.post("/api/v1/discount-tiers", json=payload, headers={"X-CSRF-Token": csrf_token})
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+def make_card(client, csrf_token: str, platform_id: int, purchased_date: str, expires_date: str, **overrides) -> dict:
+    payload = {
+        "platform_id": platform_id,
+        "purchased_date": purchased_date,
+        "expires_date": expires_date,
+    }
+    payload.update(overrides)
+    response = client.post("/api/v1/cards", json=payload, headers={"X-CSRF-Token": csrf_token})
+    assert response.status_code == 200, response.text
+    return response.json()["data"]

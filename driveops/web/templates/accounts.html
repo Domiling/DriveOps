@@ -1,0 +1,124 @@
+{% extends "_shell.html" %}
+{% block page_id %}accounts{% endblock %}
+{% block page_title %}{{ t('accounts.title') }}{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="panel-head">{{ t('accounts.info_title') }}</div>
+  <div class="table-scroll">
+    <table class="table info-table">
+      <tbody>
+        <tr><th>{{ t('accounts.username') }}</th><td class="strong">{{ user.username }}</td></tr>
+        <tr><th>{{ t('accounts.display_name') }}</th><td>{{ user.display_name or '—' }}</td></tr>
+        <tr><th>{{ t('accounts.created_at') }}</th><td>{{ user.created_at }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="quick-row">
+    <button class="btn" data-action="change-password">{{ t('accounts.password_btn') }}</button>
+    <button class="btn ghost" data-action="logout-others">{{ t('accounts.logout_others') }}</button>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">{{ t('accounts.sessions_title') }}</div>
+  {% if sessions %}
+  <div class="table-scroll">
+    <table class="table slim">
+      <thead>
+        <tr>
+          <th>{{ t('accounts.session_created') }}</th>
+          <th>{{ t('accounts.session_device') }}</th>
+          <th>{{ t('accounts.session_ip') }}</th>
+          <th>{{ t('accounts.session_status') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for session in sessions %}
+        <tr>
+          <td class="nowrap">{{ session.created_at }}</td>
+          <td><div class="ua-clip" title="{{ session.user_agent }}">{{ session.user_agent or '—' }}</div></td>
+          <td>{{ session.ip or '—' }}</td>
+          <td>
+            {% if session.current %}
+            <span class="badge ok">{{ t('accounts.session_current') }}</span>
+            {% else %}
+            <span class="badge muted">{{ t('accounts.session_other') }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{{ t('accounts.sessions_empty') }}</div>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head">{{ t('accounts.tokens_title') }}</div>
+  <p class="muted">{{ t('accounts.tokens_desc') }}</p>
+
+  <form id="token-form" class="stack token-create">
+    <label>{{ t('accounts.token_name_label') }}
+      <input type="text" id="token-name" required maxlength="64"></label>
+    <div class="form-actions">
+      <button type="submit" class="btn primary">{{ t('accounts.token_create') }}</button>
+    </div>
+  </form>
+
+  {% if tokens['items'] %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('accounts.token_name') }}</th>
+          <th>{{ t('accounts.token_prefix') }}</th>
+          <th>{{ t('accounts.token_created') }}</th>
+          <th>{{ t('accounts.token_last_used') }}</th>
+          <th>{{ t('accounts.token_status') }}</th>
+          <th>{{ t('common.actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in tokens['items'] %}
+        <tr>
+          <td class="strong">{{ item.name }}</td>
+          <td><code>{{ item.prefix }}…</code></td>
+          <td class="nowrap">{{ item.created_at }}</td>
+          <td class="nowrap">{{ item.last_used_at or t('accounts.token_never') }}</td>
+          <td>
+            {% if item.status == 'active' %}
+            <span class="badge ok">{{ t('common.enabled') }}</span>
+            {% else %}
+            <span class="badge muted">{{ t('accounts.token_revoked') }}</span>
+            {% endif %}
+          </td>
+          <td class="row-actions">
+            {% if item.status == 'active' %}
+            <button class="btn small" data-action="revoke-token" data-payload='{{ item | pretty }}'>{{ t('accounts.token_revoke') }}</button>
+            {% endif %}
+            <button class="btn small danger ghost" data-action="delete-token" data-payload='{{ item | pretty }}'>{{ t('accounts.token_delete') }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{{ t('accounts.token_empty') }}</div>
+  {% endif %}
+</section>
+
+<div class="modal-backdrop" id="token-modal" hidden>
+  <div class="modal">
+    <div class="modal-head"><span>{{ t('accounts.token_created_title') }}</span>
+      <button type="button" class="icon-btn" data-close-modal aria-label="{{ t('common.close') }}">✕</button></div>
+    <p class="muted">{{ t('accounts.token_created_hint') }}</p>
+    <pre class="json" id="token-plaintext"></pre>
+    <div class="form-actions">
+      <button type="button" class="btn primary" data-close-modal>{{ t('common.close') }}</button>
+    </div>
+  </div>
+</div>
+{% endblock %}

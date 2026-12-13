@@ -1,0 +1,60 @@
+{% extends "_shell.html" %}
+{% block page_id %}trash{% endblock %}
+{% block page_title %}{{ t('trash.title') }}{% endblock %}
+{% block content %}
+<p class="page-hint">{{ t('trash.hint') }}</p>
+
+<div class="toolbar">
+  <form class="filters" method="get" action="/trash">
+    <select class="select" name="entity">
+      <option value="">{{ t('trash.entity_all') }}</option>
+      {% for key, label in entity_options %}
+      <option value="{{ key }}" {{ 'selected' if key == entity }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <input class="input" type="search" name="kw" value="{{ kw }}" placeholder="{{ t('trash.kw') }}">
+    <button class="btn" type="submit">{{ t('common.filter') }}</button>
+    {% if kw or entity %}<a class="btn ghost" href="/trash">{{ t('common.reset') }}</a>{% endif %}
+  </form>
+</div>
+
+<div class="panel">
+  {% if data['items'] %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('trash.type') }}</th>
+          <th>{{ t('trash.summary') }}</th>
+          <th>{{ t('trash.deleted_at') }}</th>
+          <th>{{ t('common.actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in data['items'] %}
+        <tr>
+          <td><span class="badge">{{ t('trash.entity.' + item.entity) }}</span></td>
+          <td class="strong">{{ item.label }}{% if item.extra %} <span class="muted">· {{ item.extra }}</span>{% endif %}</td>
+          <td>{{ item.deleted_at }}</td>
+          <td class="row-actions">
+            <button class="btn small" data-action="trash-restore" data-entity="{{ item.entity }}" data-id="{{ item.id }}">{{ t('trash.restore') }}</button>
+            <button class="btn small danger ghost" data-action="trash-purge" data-entity="{{ item.entity }}" data-id="{{ item.id }}">{{ t('trash.purge') }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{{ t('trash.empty') }}</div>
+  {% endif %}
+</div>
+
+{% if data.total > data.limit %}
+<div class="pagination">
+  <span>{{ t('common.total', n=data.total) }}</span>
+  {% if has_prev %}<a class="btn ghost" href="{{ url_for(offset=prev_offset) }}">{{ t('common.prev') }}</a>{% endif %}
+  {% if has_next %}<a class="btn ghost" href="{{ url_for(offset=next_offset) }}">{{ t('common.next') }}</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

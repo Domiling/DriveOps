@@ -15,6 +15,8 @@ from .. import db, i18n, money
 from ..config import Config
 from ..errors import ApiError
 from ..timeutil import utc_now_iso
+from . import expense_categories as expense_categories_service
+from . import expenses as expenses_service
 from . import platforms as platforms_service
 from . import shifts as shifts_service
 from . import orders as orders_service
@@ -55,6 +57,16 @@ _DEMO_ORDERS = {  # days_ago -> [(platform_index, accepted, completed, amount, r
 _DEMO_CARDS = [  # (platform_index, card_type_index, purchased_days_ago, expires_in_days, cost, usage_limit)
     (0, 0, 20, 10, "300.00", 20),
     (1, 1, 30, 40, "99.00", None),
+]
+_DEMO_EXPENSE_CATEGORIES = [
+    {"name": "充电/油费", "sort_order": 1},
+    {"name": "餐饮其他", "sort_order": 2},
+]
+_DEMO_EXPENSES = [  # (days_ago, category_index, amount)
+    (20, 0, "15.00"),
+    (6, 0, "18.50"),
+    (2, 0, "12.00"),
+    (1, 1, "20.00"),
 ]
 
 
@@ -122,12 +134,35 @@ def seed_demo_data(conn: sqlite3.Connection, cfg: Config, ip: str = "") -> dict:
             )
             order_count += 1
 
+    category_ids = []
+    for spec in _DEMO_EXPENSE_CATEGORIES:
+        category = expense_categories_service.create(
+            conn, actor=actor,
+            data={"name": spec["name"], "sort_order": spec["sort_order"], "remark": "演示数据，可编辑"},
+            ip=ip,
+        )
+        category_ids.append(category["id"])
+
+    for days_ago, category_idx, amount in _DEMO_EXPENSES:
+        expenses_service.create(
+            conn, actor=actor, cfg=cfg,
+            data={
+                "category_id": category_ids[category_idx],
+                "occurred_date": (today - timedelta(days=days_ago)).isoformat(),
+                "amount": amount,
+                "note": "演示数据，可编辑",
+            },
+            ip=ip,
+        )
+
     db.set_setting(conn, "demo_data", "1")
     db.set_setting(conn, "demo_seeded_at", now)
 
     return {
         "platforms": len(platform_rows),
         "cards": len(card_ids),
+        "expense_categories": len(_DEMO_EXPENSE_CATEGORIES),
+        "expenses": len(_DEMO_EXPENSES),
         "shifts": len(_DEMO_SHIFTS),
         "orders": order_count,
     }

@@ -1,0 +1,231 @@
+{% extends "_shell.html" %}
+{% block page_id %}cards{% endblock %}
+{% block page_title %}{{ t('cards.title') }}{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <form class="filters" method="get" action="/cards">
+    <select class="input" name="platform">
+      <option value="">{{ t('common.all') }} · {{ t('cards.platform') }}</option>
+      {% for p in platform_options %}
+      <option value="{{ p.id }}" {{ 'selected' if platform == p.id }}>{{ p.name }}{{ '' if p.enabled else '（' + t('common.disabled') + '）' }}</option>
+      {% endfor %}
+    </select>
+    <select class="input" name="card_type">
+      <option value="">{{ t('common.all') }} · {{ t('cards.type') }}</option>
+      {% for ct in card_types['items'] %}
+      <option value="{{ ct.id }}" {{ 'selected' if card_type == ct.id }}>{{ ct.name }}{{ '' if ct.enabled else '（' + t('common.disabled') + '）' }}</option>
+      {% endfor %}
+    </select>
+    <select class="input" name="status">
+      <option value="">{{ t('common.all') }} · {{ t('cards.status') }}</option>
+      <option value="active" {{ 'selected' if status == 'active' }}>{{ t('cards.status_active') }}</option>
+      <option value="expired" {{ 'selected' if status == 'expired' }}>{{ t('cards.status_expired') }}</option>
+    </select>
+    <input class="input" type="search" name="kw" value="{{ kw }}" placeholder="{{ t('cards.kw') }}">
+    <button class="btn" type="submit">{{ t('common.filter') }}</button>
+    {% if platform or card_type or status or kw %}<a class="btn ghost" href="/cards">{{ t('common.reset') }}</a>{% endif %}
+  </form>
+  <button class="btn primary" data-open-drawer="card-drawer" data-mode="create">{{ t('cards.new') }}</button>
+</div>
+
+<div class="panel">
+  {% if data['items'] %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('cards.platform') }}</th>
+          <th>{{ t('cards.type') }}</th>
+          <th>{{ t('cards.tier') }}</th>
+          <th>{{ t('cards.purchased') }}</th>
+          <th>{{ t('cards.expires') }}</th>
+          <th class="num">{{ t('cards.cost') }}</th>
+          <th class="num">{{ t('cards.usage') }}</th>
+          <th>{{ t('cards.status') }}</th>
+          <th>{{ t('cards.note') }}</th>
+          <th>{{ t('common.actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in data['items'] %}
+        <tr data-row="card-{{ item.id }}">
+          <td class="strong">{{ item.platform_name }}{% if item.platform_deleted %} <span class="badge muted">{{ t('common.deleted_tag') }}</span>{% endif %}</td>
+          <td>{{ item.card_type_name or '—' }}</td>
+          <td>{{ item.discount_tier_name or '—' }}</td>
+          <td>{{ item.purchased_date }}</td>
+          <td>{{ item.expires_date }}</td>
+          <td class="num">{{ item.cost }}</td>
+          <td class="num">{{ item.usage_count }} / {{ item.usage_limit if item.usage_limit is not none else '—' }}</td>
+          <td>{% if item.expires_date >= today %}<span class="badge ok">{{ t('cards.status_active') }}</span>{% else %}<span class="badge muted">{{ t('cards.status_expired') }}</span>{% endif %}</td>
+          <td class="clip" title="{{ item.note }}">{{ item.note or '—' }}</td>
+          <td class="row-actions">
+            <button class="btn small" data-open-drawer="card-drawer" data-mode="edit" data-payload='{{ item | pretty }}'>{{ t('common.edit') }}</button>
+            <button class="btn small danger ghost" data-action="delete-card" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{{ t('common.no_data') }}</div>
+  {% endif %}
+</div>
+
+{% if data.total > data.limit %}
+<div class="pagination">
+  <span>{{ t('common.total', n=data.total) }}</span>
+  {% if has_prev %}<a class="btn ghost" href="{{ url_for(offset=prev_offset) }}">{{ t('common.prev') }}</a>{% endif %}
+  {% if has_next %}<a class="btn ghost" href="{{ url_for(offset=next_offset) }}">{{ t('common.next') }}</a>{% endif %}
+</div>
+{% endif %}
+
+<details class="panel dict-panel">
+  <summary>{{ t('cards.types_title') }}</summary>
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('cards.type') }}</th>
+          <th class="num">{{ t('common.sort') }}</th>
+          <th class="num">{{ t('cards.card_count') }}</th>
+          <th>{{ t('common.status') }}</th>
+          <th>{{ t('common.remark') }}</th>
+          <th>{{ t('common.actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ct in card_types['items'] %}
+        <tr data-row="card-type-{{ ct.id }}">
+          <td class="strong">{{ ct.name }}</td>
+          <td class="num">{{ ct.sort_order }}</td>
+          <td class="num">{{ ct.card_count }}</td>
+          <td>{% if ct.enabled %}<span class="badge ok">{{ t('common.enabled') }}</span>{% else %}<span class="badge muted">{{ t('common.disabled') }}</span>{% endif %}</td>
+          <td class="clip" title="{{ ct.remark }}">{{ ct.remark or '—' }}</td>
+          <td class="row-actions">
+            <button class="btn small" data-open-drawer="card-type-drawer" data-mode="edit" data-payload='{{ ct | pretty }}'>{{ t('common.edit') }}</button>
+            <button class="btn small ghost" data-action="toggle-card-type" data-payload='{{ ct | pretty }}'>{{ t('common.toggle_disable') if ct.enabled else t('common.toggle_enable') }}</button>
+            <button class="btn small danger ghost" data-action="delete-card-type" data-payload='{{ ct | pretty }}'>{{ t('common.delete') }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="dict-actions"><button class="btn" data-open-drawer="card-type-drawer" data-mode="create">{{ t('cards.type_new') }}</button></div>
+</details>
+
+<details class="panel dict-panel">
+  <summary>{{ t('cards.tiers_title') }}</summary>
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('cards.tier') }}</th>
+          <th class="num">{{ t('cards.tier_rate_label') }}</th>
+          <th class="num">{{ t('common.sort') }}</th>
+          <th class="num">{{ t('cards.card_count') }}</th>
+          <th>{{ t('common.status') }}</th>
+          <th>{{ t('common.remark') }}</th>
+          <th>{{ t('common.actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for dt in discount_tiers['items'] %}
+        <tr data-row="discount-tier-{{ dt.id }}">
+          <td class="strong">{{ dt.name }}</td>
+          <td class="num">{{ dt.rate }}</td>
+          <td class="num">{{ dt.sort_order }}</td>
+          <td class="num">{{ dt.card_count }}</td>
+          <td>{% if dt.enabled %}<span class="badge ok">{{ t('common.enabled') }}</span>{% else %}<span class="badge muted">{{ t('common.disabled') }}</span>{% endif %}</td>
+          <td class="clip" title="{{ dt.remark }}">{{ dt.remark or '—' }}</td>
+          <td class="row-actions">
+            <button class="btn small" data-open-drawer="tier-drawer" data-mode="edit" data-payload='{{ dt | pretty }}'>{{ t('common.edit') }}</button>
+            <button class="btn small ghost" data-action="toggle-discount-tier" data-payload='{{ dt | pretty }}'>{{ t('common.toggle_disable') if dt.enabled else t('common.toggle_enable') }}</button>
+            <button class="btn small danger ghost" data-action="delete-discount-tier" data-payload='{{ dt | pretty }}'>{{ t('common.delete') }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="dict-actions"><button class="btn" data-open-drawer="tier-drawer" data-mode="create">{{ t('cards.tier_new') }}</button></div>
+</details>
+
+<div class="drawer" id="card-drawer" hidden>
+  <div class="drawer-head"><span data-create="{{ t('cards.new') }}">{{ t('cards.new') }}</span>
+    <button type="button" class="icon-btn" data-close-drawer aria-label="{{ t('common.close') }}">✕</button></div>
+  <form id="card-form" class="stack" data-id="">
+    <input type="hidden" id="card-id">
+    <label>{{ t('cards.platform_label') }}
+      <select id="card-platform" required>
+        <option value="">{{ t('common.none') }}</option>
+        {% for p in platform_options %}<option value="{{ p.id }}">{{ p.name }}{{ '' if p.enabled else '（' + t('common.disabled') + '）' }}</option>{% endfor %}
+      </select></label>
+    <label>{{ t('cards.type_label') }}
+      <select id="card-type">
+        <option value="">{{ t('common.none') }}</option>
+        {% for ct in card_types['items'] %}<option value="{{ ct.id }}">{{ ct.name }}{{ '' if ct.enabled else '（' + t('common.disabled') + '）' }}</option>{% endfor %}
+      </select></label>
+    <label>{{ t('cards.tier_label') }}
+      <select id="card-tier">
+        <option value="">{{ t('common.none') }}</option>
+        {% for dt in discount_tiers['items'] %}<option value="{{ dt.id }}">{{ dt.name }}{{ '' if dt.enabled else '（' + t('common.disabled') + '）' }}</option>{% endfor %}
+      </select></label>
+    <label>{{ t('cards.purchased_label') }}
+      <input type="date" id="card-purchased" required></label>
+    <label>{{ t('cards.expires_label') }}
+      <input type="date" id="card-expires" required></label>
+    <label>{{ t('cards.cost_label') }}
+      <input type="text" id="card-cost" inputmode="decimal"></label>
+    <label>{{ t('cards.limit_label') }}
+      <input type="number" id="card-limit" min="0" step="1"></label>
+    <label>{{ t('cards.note_label') }}
+      <textarea id="card-note" rows="2" maxlength="200"></textarea></label>
+    <div class="form-actions">
+      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="submit" class="btn primary">{{ t('common.save') }}</button>
+    </div>
+  </form>
+</div>
+
+<div class="drawer" id="card-type-drawer" hidden>
+  <div class="drawer-head"><span data-create="{{ t('cards.type_new') }}">{{ t('cards.type_new') }}</span>
+    <button type="button" class="icon-btn" data-close-drawer aria-label="{{ t('common.close') }}">✕</button></div>
+  <form id="card-type-form" class="stack" data-id="">
+    <input type="hidden" id="card-type-id">
+    <label>{{ t('cards.type_name_label') }}
+      <input type="text" id="card-type-name" required maxlength="64"></label>
+    <label>{{ t('cards.type_sort_label') }}
+      <input type="number" id="card-type-sort" min="0" step="1"></label>
+    <label>{{ t('cards.type_remark_label') }}
+      <textarea id="card-type-remark" rows="2" maxlength="200"></textarea></label>
+    <label class="check"><input type="checkbox" id="card-type-enabled" checked> {{ t('cards.type_enable_label') }}</label>
+    <div class="form-actions">
+      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="submit" class="btn primary">{{ t('common.save') }}</button>
+    </div>
+  </form>
+</div>
+
+<div class="drawer" id="tier-drawer" hidden>
+  <div class="drawer-head"><span data-create="{{ t('cards.tier_new') }}">{{ t('cards.tier_new') }}</span>
+    <button type="button" class="icon-btn" data-close-drawer aria-label="{{ t('common.close') }}">✕</button></div>
+  <form id="card-tier-form" class="stack" data-id="">
+    <input type="hidden" id="card-tier-id">
+    <label>{{ t('cards.tier_name_label') }}
+      <input type="text" id="card-tier-name" required maxlength="64"></label>
+    <label>{{ t('cards.tier_rate_label') }}
+      <input type="text" id="card-tier-rate" inputmode="decimal" pattern="0?\.\d{1,2}|1|1\.0{1,2}" maxlength="6"></label>
+    <label>{{ t('cards.tier_sort_label') }}
+      <input type="number" id="card-tier-sort" min="0" step="1"></label>
+    <label>{{ t('cards.tier_remark_label') }}
+      <textarea id="card-tier-remark" rows="2" maxlength="200"></textarea></label>
+    <label class="check"><input type="checkbox" id="card-tier-enabled" checked> {{ t('cards.tier_enable_label') }}</label>
+    <div class="form-actions">
+      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="submit" class="btn primary">{{ t('common.save') }}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,148 @@
+{% extends "_shell.html" %}
+{% block page_id %}expenses{% endblock %}
+{% block page_title %}{{ t('expenses.title') }}{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <form class="filters" method="get" action="/expenses">
+    <input class="input" type="date" name="date_from" value="{{ date_from }}" title="{{ t('expenses.date_from') }}">
+    <input class="input" type="date" name="date_to" value="{{ date_to }}" title="{{ t('expenses.date_to') }}">
+    <select class="input" name="category">
+      <option value="">{{ t('common.all') }}</option>
+      {% for cat in category_options %}
+      <option value="{{ cat.id }}" {{ 'selected' if category == cat.id }}>{{ cat.name }}{{ '' if cat.enabled else '（' + t('common.disabled') + '）' }}</option>
+      {% endfor %}
+    </select>
+    <input class="input" type="search" name="kw" value="{{ kw }}" placeholder="{{ t('expenses.kw') }}">
+    <button class="btn" type="submit">{{ t('common.filter') }}</button>
+    {% if date_from or date_to or category or kw %}<a class="btn ghost" href="/expenses">{{ t('common.reset') }}</a>{% endif %}
+  </form>
+  <button class="btn primary" data-open-drawer="expense-drawer" data-mode="create">{{ t('expenses.new') }}</button>
+</div>
+
+<div class="panel">
+  {% if data['items'] %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th><a href="{{ url_for(offset=0, sort='date', direction='asc' if direction == 'desc' else 'desc') }}">{{ t('expenses.date') }}</a></th>
+          <th>{{ t('expenses.category') }}</th>
+          <th class="num"><a href="{{ url_for(offset=0, sort='amount', direction='asc' if direction == 'desc' else 'desc') }}">{{ t('expenses.amount') }}</a></th>
+          <th>{{ t('expenses.shift') }}</th>
+          <th>{{ t('expenses.note') }}</th>
+          <th>{{ t('common.actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in data['items'] %}
+        <tr data-row="expense-{{ item.id }}">
+          <td>{{ item.occurred_date }}</td>
+          <td>{{ item.category_name }}{% if item.category_deleted %} <span class="badge muted">{{ t('common.deleted_tag') }}</span>{% endif %}</td>
+          <td class="num">{{ item.amount }}</td>
+          <td>
+            {% if item.shift_date %}
+              {{ item.shift_date }}{% if item.shift_deleted %} <span class="badge muted">{{ t('expenses.deleted_shift') }}</span>{% endif %}
+            {% else %}—{% endif %}
+          </td>
+          <td class="clip" title="{{ item.note }}">{{ item.note or '—' }}</td>
+          <td class="row-actions">
+            <button class="btn small" data-open-drawer="expense-drawer" data-mode="edit" data-payload='{{ item | pretty }}'>{{ t('common.edit') }}</button>
+            <button class="btn small danger ghost" data-action="delete-expense" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{{ t('common.no_data') }}</div>
+  {% endif %}
+</div>
+
+{% if data.total > data.limit %}
+<div class="pagination">
+  <span>{{ t('common.total', n=data.total) }}</span>
+  {% if has_prev %}<a class="btn ghost" href="{{ url_for(offset=prev_offset) }}">{{ t('common.prev') }}</a>{% endif %}
+  {% if has_next %}<a class="btn ghost" href="{{ url_for(offset=next_offset) }}">{{ t('common.next') }}</a>{% endif %}
+</div>
+{% endif %}
+
+<details class="panel dict-panel">
+  <summary>{{ t('expenses.categories_title') }}</summary>
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('expenses.category') }}</th>
+          <th class="num">{{ t('common.sort') }}</th>
+          <th class="num">{{ t('expenses.usage_count') }}</th>
+          <th>{{ t('common.status') }}</th>
+          <th>{{ t('common.remark') }}</th>
+          <th>{{ t('common.actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for cat in category_options %}
+        <tr data-row="expense-category-{{ cat.id }}">
+          <td class="strong">{{ cat.name }}</td>
+          <td class="num">{{ cat.sort_order }}</td>
+          <td class="num">{{ cat.expense_count }}</td>
+          <td>{% if cat.enabled %}<span class="badge ok">{{ t('common.enabled') }}</span>{% else %}<span class="badge muted">{{ t('common.disabled') }}</span>{% endif %}</td>
+          <td class="clip" title="{{ cat.remark }}">{{ cat.remark or '—' }}</td>
+          <td class="row-actions">
+            <button class="btn small" data-open-drawer="category-drawer" data-mode="edit" data-payload='{{ cat | pretty }}'>{{ t('common.edit') }}</button>
+            <button class="btn small ghost" data-action="toggle-expense-category" data-payload='{{ cat | pretty }}'>{{ t('common.toggle_disable') if cat.enabled else t('common.toggle_enable') }}</button>
+            <button class="btn small danger ghost" data-action="delete-expense-category" data-payload='{{ cat | pretty }}'>{{ t('common.delete') }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="dict-actions"><button class="btn" data-open-drawer="category-drawer" data-mode="create">{{ t('expenses.category_new') }}</button></div>
+</details>
+
+<div class="drawer" id="expense-drawer" hidden>
+  <div class="drawer-head"><span data-create="{{ t('expenses.new') }}">{{ t('expenses.new') }}</span>
+    <button type="button" class="icon-btn" data-close-drawer aria-label="{{ t('common.close') }}">✕</button></div>
+  <form id="expense-form" class="stack" data-id="">
+    <input type="hidden" id="expense-id">
+    <label>{{ t('expenses.date_label') }}
+      <input type="date" id="expense-date" required></label>
+    <label>{{ t('expenses.category_label') }}
+      <select id="expense-category" required>
+        <option value="">{{ t('common.none') }}</option>
+        {% for cat in category_options %}<option value="{{ cat.id }}">{{ cat.name }}{{ '' if cat.enabled else '（' + t('common.disabled') + '）' }}</option>{% endfor %}
+      </select></label>
+    <label>{{ t('expenses.amount_label') }}
+      <input type="text" id="expense-amount" inputmode="decimal" required></label>
+    <label>{{ t('expenses.shift_label') }}
+      <input type="date" id="expense-shift"></label>
+    <label>{{ t('expenses.note_label') }}
+      <textarea id="expense-note" rows="2" maxlength="200"></textarea></label>
+    <div class="form-actions">
+      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="submit" class="btn primary">{{ t('common.save') }}</button>
+    </div>
+  </form>
+</div>
+
+<div class="drawer" id="category-drawer" hidden>
+  <div class="drawer-head"><span data-create="{{ t('expenses.category_new') }}">{{ t('expenses.category_new') }}</span>
+    <button type="button" class="icon-btn" data-close-drawer aria-label="{{ t('common.close') }}">✕</button></div>
+  <form id="expense-category-form" class="stack" data-id="">
+    <input type="hidden" id="expense-category-id">
+    <label>{{ t('expenses.category_name_label') }}
+      <input type="text" id="expense-category-name" required maxlength="64"></label>
+    <label>{{ t('expenses.category_sort_label') }}
+      <input type="number" id="expense-category-sort" min="0" step="1"></label>
+    <label>{{ t('expenses.category_remark_label') }}
+      <textarea id="expense-category-remark" rows="2" maxlength="200"></textarea></label>
+    <label class="check"><input type="checkbox" id="expense-category-enabled" checked> {{ t('expenses.category_enable_label') }}</label>
+    <div class="form-actions">
+      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="submit" class="btn primary">{{ t('common.save') }}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

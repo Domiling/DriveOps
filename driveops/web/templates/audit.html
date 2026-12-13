@@ -1,0 +1,82 @@
+{% extends "_shell.html" %}
+{% block page_id %}audit{% endblock %}
+{% block page_title %}{{ t('audit.title') }}{% endblock %}
+{% block content %}
+<p class="page-hint">{{ t('audit.hint') }}</p>
+
+<div class="toolbar">
+  <form class="filters" method="get" action="/audit">
+    <input class="input" type="search" name="action" value="{{ action }}" placeholder="{{ t('audit.action_ph') }}" maxlength="64">
+    <input class="input" type="search" name="username" value="{{ username }}" placeholder="{{ t('audit.username_ph') }}" maxlength="64">
+    <label class="inline">{{ t('audit.date_from') }}
+      <input class="input" type="date" name="date_from" value="{{ date_from }}"></label>
+    <label class="inline">{{ t('audit.date_to') }}
+      <input class="input" type="date" name="date_to" value="{{ date_to }}"></label>
+    <button class="btn" type="submit">{{ t('common.filter') }}</button>
+    {% if action or username or date_from or date_to %}<a class="btn ghost" href="/audit">{{ t('common.reset') }}</a>{% endif %}
+  </form>
+</div>
+
+<div class="panel">
+  {% if data['items'] %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('audit.time') }}</th>
+          <th>{{ t('audit.user') }}</th>
+          <th>{{ t('audit.action') }}</th>
+          <th>{{ t('audit.entity') }}</th>
+          <th>{{ t('audit.ip') }}</th>
+          <th>{{ t('common.actions') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in data['items'] %}
+        <tr>
+          <td class="nowrap">{{ item.created_at }}</td>
+          <td>{{ item.username }}</td>
+          <td class="strong">{{ item.action }}</td>
+          <td>
+            {% if item.entity_type %}
+            <span class="badge">{{ entity_labels.get(item.entity_type, item.entity_type) }}</span>
+            {% endif %}
+            <span class="muted">{{ item.entity_id }}</span>
+          </td>
+          <td>{{ item.ip or '—' }}</td>
+          <td class="row-actions">
+            <button class="btn small" data-action="audit-detail" data-payload='{{ dict(item, entity_label=entity_labels.get(item.entity_type, item.entity_type)) | pretty }}'>{{ t('audit.detail') }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">{{ t('audit.empty') }}</div>
+  {% endif %}
+</div>
+
+{% if data.total > data.limit %}
+<div class="pagination">
+  <span>{{ t('common.total', n=data.total) }}</span>
+  {% if has_prev %}<a class="btn ghost" href="{{ url_for(offset=prev_offset) }}">{{ t('common.prev') }}</a>{% endif %}
+  {% if has_next %}<a class="btn ghost" href="{{ url_for(offset=next_offset) }}">{{ t('common.next') }}</a>{% endif %}
+</div>
+{% endif %}
+
+<div class="drawer" id="audit-drawer" hidden>
+  <div class="drawer-head"><span id="audit-detail-title">—</span>
+    <button type="button" class="icon-btn" data-close-drawer aria-label="{{ t('common.close') }}">✕</button></div>
+  <div class="stack">
+    <div>
+      <div class="drawer-section-label">{{ t('audit.before') }}</div>
+      <pre class="json" id="audit-detail-before"></pre>
+    </div>
+    <div>
+      <div class="drawer-section-label">{{ t('audit.after') }}</div>
+      <pre class="json" id="audit-detail-after"></pre>
+    </div>
+  </div>
+</div>
+{% endblock %}

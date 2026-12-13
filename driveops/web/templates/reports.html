@@ -1,0 +1,237 @@
+{% extends "_shell.html" %}
+{% block page_id %}reports{% endblock %}
+{% block page_title %}{{ t('reports.title') }}{% endblock %}
+{% block content %}
+<div class="tabs">
+  <a class="tab {{ 'active' if tab == 'monthly' }}" href="/reports?tab=monthly&amp;month={{ month_value }}">{{ t('reports.tab_monthly') }}</a>
+  <a class="tab {{ 'active' if tab == 'yearly' }}" href="/reports?tab=yearly&amp;year={{ year_value }}">{{ t('reports.tab_yearly') }}</a>
+  <a class="tab {{ 'active' if tab == 'efficiency' }}" href="/reports?tab=efficiency&amp;year={{ year_value }}">{{ t('reports.tab_efficiency') }}</a>
+</div>
+
+{% if tab == 'monthly' %}
+<div class="toolbar">
+  <form class="filters" method="get" action="/reports">
+    <input type="hidden" name="tab" value="monthly">
+    <label class="inline">{{ t('reports.month') }} <input class="input" type="month" name="month" value="{{ month_value }}"></label>
+    <button class="btn" type="submit">{{ t('common.filter') }}</button>
+  </form>
+</div>
+
+<section class="stat-grid">
+  <div class="stat-card"><div class="stat-label">{{ t('reports.flow') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.flow }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('reports.received') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.received }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('reports.expenses') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.expenses }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('reports.net') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.net }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('reports.hourly') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.hourly if data.summary.hourly is not none else '—' }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('reports.order_count') }}</div><div class="stat-value num">{{ data.summary.order_count }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('reports.shift_count') }}</div><div class="stat-value num">{{ data.summary.shift_count }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('reports.hours') }}</div><div class="stat-value num">{{ data.summary.minutes | hours }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('reports.unsettled') }}</div><div class="stat-value num">{{ data.summary.unsettled_count }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('reports.unsettled_flow') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.unsettled_flow }}</div></div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">{{ t('reports.by_platform') }}</div>
+  {% if data.by_platform %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('orders.platform') }}</th>
+          <th class="num">{{ t('reports.order_count') }}</th>
+          <th class="num">{{ t('reports.flow') }}</th>
+          <th class="num">{{ t('reports.received') }}</th>
+          <th class="num">{{ t('reports.unsettled') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in data.by_platform %}
+        <tr>
+          <td class="strong">{{ row.platform_name }}</td>
+          <td class="num">{{ row.order_count }}</td>
+          <td class="num">{{ row.flow }}</td>
+          <td class="num">{{ row.received }}</td>
+          <td class="num">{{ row.unsettled_count or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head">{{ t('reports.by_category') }}</div>
+  {% if data.by_category %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr><th>{{ t('expenses.category') }}</th><th class="num">{{ t('reports.expense_count') }}</th><th class="num">{{ t('reports.expense_amount') }}</th></tr>
+      </thead>
+      <tbody>
+        {% for row in data.by_category %}
+        <tr>
+          <td class="strong">{{ row.category_name or '—' }}</td>
+          <td class="num">{{ row.expense_count }}</td>
+          <td class="num">{{ row.amount }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head">{{ t('reports.shift_detail') }}</div>
+  {% if data.shifts %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('shifts.date') }}</th><th>{{ t('shifts.time') }}</th>
+          <th class="num">{{ t('shifts.duration') }}</th>
+          <th class="num">{{ t('reports.order_count') }}</th>
+          <th class="num">{{ t('reports.flow') }}</th>
+          <th class="num">{{ t('reports.received') }}</th>
+          <th class="num">{{ t('reports.unsettled') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in data.shifts %}
+        <tr>
+          <td class="strong">{{ s.work_date }}</td>
+          <td>{{ s.start_time }}–{{ s.end_time }}{% if s.crosses_midnight %} <span class="badge muted">{{ t('shifts.cross') }}</span>{% endif %}</td>
+          <td class="num">{{ s.duration_minutes | dur }}</td>
+          <td class="num">{{ s.order_count }}</td>
+          <td class="num">{{ s.flow }}</td>
+          <td class="num">{{ s.received }}</td>
+          <td class="num">{{ s.unsettled_count or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
+</section>
+
+{% elif tab == 'yearly' %}
+<div class="toolbar">
+  <form class="filters" method="get" action="/reports">
+    <input type="hidden" name="tab" value="yearly">
+    <label class="inline">{{ t('reports.year') }}
+      <select class="select" name="year">
+        {% for y in year_options %}<option value="{{ y }}" {{ 'selected' if y == year_value|string }}>{{ y }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn" type="submit">{{ t('common.filter') }}</button>
+  </form>
+</div>
+
+<section class="panel">
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('reports.month') }}</th>
+          <th class="num">{{ t('reports.shift_count') }}</th>
+          <th class="num">{{ t('reports.order_count') }}</th>
+          <th class="num">{{ t('reports.hours') }}</th>
+          <th class="num">{{ t('reports.flow') }}</th>
+          <th class="num">{{ t('reports.received') }}</th>
+          <th class="num">{{ t('reports.expenses') }}</th>
+          <th class="num">{{ t('reports.net') }}</th>
+          <th class="num">{{ t('reports.hourly') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in data.months %}
+        <tr>
+          <td class="strong">{{ m.month }}</td>
+          <td class="num">{{ m.shift_count or '—' }}</td>
+          <td class="num">{{ m.order_count or '—' }}</td>
+          <td class="num">{{ m.minutes | hours }}</td>
+          <td class="num">{{ m.flow }}</td>
+          <td class="num">{{ m.received }}</td>
+          <td class="num">{{ m.expenses }}</td>
+          <td class="num">{{ m.net }}</td>
+          <td class="num">{{ m.hourly or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="strong">
+          <td>{{ t('reports.totals') }}</td>
+          <td class="num">{{ data.totals.shift_count }}</td>
+          <td class="num">{{ data.totals.order_count }}</td>
+          <td class="num">{{ data.totals.minutes | hours }}</td>
+          <td class="num">{{ data.totals.flow }}</td>
+          <td class="num">{{ data.totals.received }}</td>
+          <td class="num">{{ data.totals.expenses }}</td>
+          <td class="num">{{ data.totals.net }}</td>
+          <td class="num">{{ data.totals.hourly or '—' }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>
+
+{% else %}
+<div class="toolbar">
+  <form class="filters" method="get" action="/reports">
+    <input type="hidden" name="tab" value="efficiency">
+    <label class="inline">{{ t('reports.year') }}
+      <select class="select" name="year">
+        {% for y in year_options %}<option value="{{ y }}" {{ 'selected' if y == year_value|string }}>{{ y }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn" type="submit">{{ t('common.filter') }}</button>
+  </form>
+</div>
+
+<section class="panel">
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('reports.month') }}</th>
+          <th class="num">{{ t('reports.shift_count') }}</th>
+          <th class="num">{{ t('reports.order_count') }}</th>
+          <th class="num">{{ t('reports.hours') }}</th>
+          <th class="num">{{ t('reports.orders_per_shift') }}</th>
+          <th class="num">{{ t('reports.minutes_per_order') }}</th>
+          <th class="num">{{ t('reports.received_per_order') }}</th>
+          <th class="num">{{ t('reports.hourly') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in data.months %}
+        <tr>
+          <td class="strong">{{ m.month }}</td>
+          <td class="num">{{ m.shift_count or '—' }}</td>
+          <td class="num">{{ m.order_count or '—' }}</td>
+          <td class="num">{{ m.minutes | hours }}</td>
+          <td class="num">{{ m.orders_per_shift or '—' }}</td>
+          <td class="num">{{ m.minutes_per_order or '—' }}</td>
+          <td class="num">{{ m.received_per_order or '—' }}</td>
+          <td class="num">{{ m.hourly or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="strong">
+          <td>{{ t('reports.totals') }}</td>
+          <td class="num">{{ data.totals.shift_count }}</td>
+          <td class="num">{{ data.totals.order_count }}</td>
+          <td class="num">{{ data.totals.minutes | hours }}</td>
+          <td class="num">{{ data.totals.orders_per_shift or '—' }}</td>
+          <td class="num">{{ data.totals.minutes_per_order or '—' }}</td>
+          <td class="num">{{ data.totals.received_per_order or '—' }}</td>
+          <td class="num">{{ data.totals.hourly or '—' }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

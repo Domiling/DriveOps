@@ -19,11 +19,18 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 from . import db, i18n, migrations
+from .api import audit as api_audit
 from .api import auth as api_auth
+from .api import backup as api_backup
+from .api import cards as api_cards
+from .api import expenses as api_expenses
 from .api import orders as api_orders
 from .api import platforms as api_platforms
+from .api import reports as api_reports
 from .api import shifts as api_shifts
 from .api import system as api_system
+from .api import tokens as api_tokens
+from .api import trash as api_trash
 from .api.deps import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, UNSAFE_METHODS, csrf_error_response
 from .api.response import error_response, server_error_response
 from .config import Config, load_config
@@ -136,6 +143,16 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.include_router(api_platforms.router)
     app.include_router(api_shifts.router)
     app.include_router(api_orders.router)
+    app.include_router(api_expenses.router)
+    app.include_router(api_expenses.categories_router)
+    app.include_router(api_cards.router)
+    app.include_router(api_cards.types_router)
+    app.include_router(api_cards.tiers_router)
+    app.include_router(api_reports.router)
+    app.include_router(api_trash.router)
+    app.include_router(api_audit.router)
+    app.include_router(api_tokens.router)
+    app.include_router(api_backup.router)
     app.include_router(web_router)
 
     static_dir = STATIC_DIR

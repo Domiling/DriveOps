@@ -140,6 +140,52 @@ def delete_other_sessions(conn: sqlite3.Connection, user_id: int, keep_sid: str 
         conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 
 
+def list_sessions(conn: sqlite3.Connection, user_id: int, current_sid: str | None = None) -> list[dict]:
+    """Active (non-expired) sessions of a user, newest first; the caller's own
+    session is flagged so the UI can mark it as "current"."""
+    current_hash = security.hash_token(current_sid) if current_sid else None
+    now = utc_now_iso()
+    rows = db.rows(
+        conn.execute(
+            "SELECT id_hash, created_at, expires_at, ip, user_agent FROM sessions"
+            " WHERE user_id = ? AND expires_at >= ? ORDER BY created_at DESC, id_hash",
+            (user_id, now),
+        )
+    )
+    return [
+        {
+            "created_at": r["created_at"],
+            "expires_at": r["expires_at"],
+            "ip": r["ip"],
+            "user_agent": r["user_agent"],
+            "current": r["id_hash"] == current_hash,
+        }
+        for r in rows
+    ]
+
+
+def revoke_other_sessions(conn: sqlite3.Connection, *, user: dict, keep_sid: str | None, ip: str = "") -> int:
+    """Log out every other session of the user; returns how many were closed."""
+    keep_hash = security.hash_token(keep_sid) if keep_sid else None
+    if keep_hash:
+        closed = conn.execute(
+            "SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND id_hash != ?",
+            (user["id"], keep_hash),
+        ).fetchone()["n"]
+    else:
+        closed = conn.execute(
+            "SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?", (user["id"],)
+        ).fetchone()["n"]
+    with db.tx(conn):
+        delete_other_sessions(conn, user["id"], keep_sid)
+
+    audit.record(
+        conn, actor=user, action="auth.logout_others", entity_type="user", entity_id=user["id"],
+        after={"closed_sessions": closed}, ip=ip,
+    )
+    return closed
+
+
 def change_password(
     conn: sqlite3.Connection,
     *,

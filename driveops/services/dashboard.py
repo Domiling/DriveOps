@@ -1,11 +1,14 @@
 """Workbench (dashboard) aggregates.
 
 Everything is computed live from base data - no summary tables, no cached
-numbers. Money math uses integer minor units only (never float). M1 metric
+numbers. Money math uses integer minor units only (never float). Metric
 definitions (documented in README "统计口径"):
 - 在线时长: sum of shift durations (departure -> arrival, midnight-aware).
 - 时薪: current-month received total / current-month online hours.
-- Expenses are a M2 module; once available they join the net-income formula.
+- 本月支出: sum of live expenses whose occurred_date is in the month.
+- 净入: current-month received total - current-month expense total.
+- 临期免佣卡: live cards expiring within the warn window (default 30 days,
+  overridable via the app_settings key `card_expiry_warn_days`).
 """
 
 from __future__ import annotations
@@ -16,8 +19,23 @@ from decimal import Decimal, ROUND_HALF_UP
 from .. import db
 from ..money import format_minor
 from ..timeutil import month_range, parse_time_str, shift_span_minutes
-from . import orders as orders_service
+from . import cards as cards_service
+from . import expenses as expenses_service
 from . import shifts as shifts_service
+
+CARD_WARN_DAYS_DEFAULT = 30
+
+
+def card_warn_days(conn: sqlite3.Connection) -> int:
+    """Expiry-warning window in days; data-derived with a documented default."""
+    raw = db.get_setting(conn, "card_expiry_warn_days")
+    if raw is None or not raw.strip():
+        return CARD_WARN_DAYS_DEFAULT
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return CARD_WARN_DAYS_DEFAULT
+    return value if 0 <= value <= 3650 else CARD_WARN_DAYS_DEFAULT
 
 
 def _sum_durations(conn: sqlite3.Connection, date_from: str, date_to: str) -> int:
@@ -72,6 +90,12 @@ def workbench(conn: sqlite3.Connection, cfg) -> dict:
         "SELECT COUNT(*) AS n FROM orders WHERE deleted_at IS NULL AND received_minor IS NULL"
     ).fetchone()["n"]
 
+    month_expense_minor = expenses_service.sum_range(conn, month_from, month_to)
+    net_minor = totals["received_minor"] - month_expense_minor
+
+    warn_days = card_warn_days(conn)
+    expiring_cards = cards_service.list_expiring(conn, today=today, warn_days=warn_days, limit=10)
+
     recent = shifts_service.list_shifts(conn, limit=5, offset=0)
 
     demo_active = db.get_setting(conn, "demo_data") == "1"
@@ -84,6 +108,10 @@ def workbench(conn: sqlite3.Connection, cfg) -> dict:
         "month_flow": format_minor(totals["flow_minor"], cfg.currency_decimals),
         "month_received": format_minor(totals["received_minor"], cfg.currency_decimals),
         "month_hourly": hourly,
+        "month_expenses": format_minor(month_expense_minor, cfg.currency_decimals),
+        "month_net": format_minor(net_minor, cfg.currency_decimals),
+        "card_warn_days": warn_days,
+        "expiring_cards": expiring_cards,
         "unsettled_all": unsettled_all,
         "recent_shifts": recent["items"],
         "demo_active": demo_active,

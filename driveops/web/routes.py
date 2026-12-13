@@ -13,9 +13,11 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import RedirectResponse
 
-from .. import db
+from .. import db, i18n
 from ..config import Config
-from ..services import dashboard, orders, platforms, shifts, users
+from ..errors import ApiError
+from ..services import auditlog, card_types as card_types_svc, discount_tiers as discount_tiers_svc
+from ..services import cards, dashboard, expenses, expense_categories, orders, platforms, reports, shifts, tokens, trash, users
 from .templates import render
 from ..api.deps import get_current_user, get_db
 
@@ -131,11 +133,16 @@ def shifts_page(
         return redirect
     data = shifts.list_shifts(conn, date_from=date_from, date_to=date_to,
                               direction=direction, limit=limit, offset=offset)
+    # Options for the whole-shift batch-entry drawer. Rows are all NEW orders,
+    # so platforms are enabled-only (disabled ones cannot be used).
     return render(
         request, "shifts.html",
         page_id="shifts", title="shifts.title", user=user,
         data=data,
         date_from=date_from or "", date_to=date_to or "", direction=direction,
+        platform_options=platforms.list_platforms(conn, include_disabled=False, limit=200)["items"],
+        card_options=cards.list_options(conn),
+        shift_options=shifts.list_shifts(conn, limit=100, offset=0)["items"],
         prev_offset=max(0, offset - limit),
         next_offset=offset + limit,
         has_prev=offset > 0,
@@ -178,10 +185,235 @@ def orders_page(
         sort=sort, direction=direction,
         platform_options=platforms.list_platforms(conn, include_disabled=True, limit=200)["items"],
         shift_options=shifts.list_shifts(conn, limit=100, offset=0)["items"],
-        card_options=orders.list_card_options(conn),
+        card_options=cards.list_options(conn),
         prev_offset=max(0, offset - limit),
         next_offset=offset + limit,
         has_prev=offset > 0,
         has_next=offset + limit < data["total"],
         url_for=_make_url_builder(request),
+    )
+
+
+@router.get("/expenses")
+def expenses_page(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict | None = Depends(get_current_user),
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
+    shift_date: str | None = Query(default=None),
+    category: int | None = Query(default=None),
+    kw: str | None = Query(default=None, max_length=64),
+    sort: str = Query(default="date", pattern="^(date|amount)$"),
+    direction: str = Query(default="desc", pattern="^(asc|desc)$"),
+    limit: int = Query(default=PAGE_SIZE, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    redirect = _require_login(user)
+    if redirect:
+        return redirect
+    data = expenses.list_expenses(
+        conn, date_from=date_from, date_to=date_to, shift_date=shift_date,
+        category_id=category, kw=kw, sort=sort, direction=direction, limit=limit, offset=offset,
+    )
+    categories = expense_categories.list_categories(conn, include_disabled=True, limit=200)
+    return render(
+        request, "expenses.html",
+        page_id="expenses", title="expenses.title", user=user,
+        data=data,
+        date_from=date_from or "", date_to=date_to or "", shift_date=shift_date or "",
+        category=category, kw=kw or "",
+        sort=sort, direction=direction,
+        category_options=categories["items"],
+        prev_offset=max(0, offset - limit),
+        next_offset=offset + limit,
+        has_prev=offset > 0,
+        has_next=offset + limit < data["total"],
+        url_for=_make_url_builder(request),
+    )
+
+
+@router.get("/cards")
+def cards_page(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict | None = Depends(get_current_user),
+    platform: int | None = Query(default=None),
+    card_type: int | None = Query(default=None),
+    status: str | None = Query(default=None),
+    kw: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=PAGE_SIZE, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    redirect = _require_login(user)
+    if redirect:
+        return redirect
+    cfg: Config = request.app.state.config
+    data = cards.list_cards(
+        conn, today=cfg.today_local(), platform_id=platform, card_type_id=card_type,
+        status=status, kw=kw, limit=limit, offset=offset,
+    )
+    return render(
+        request, "cards.html",
+        page_id="cards", title="cards.title", user=user,
+        data=data,
+        platform=platform, card_type=card_type, status=status or "", kw=kw or "",
+        platform_options=platforms.list_platforms(conn, include_disabled=True, limit=200)["items"],
+        card_types=card_types_svc.list_card_types(conn, include_disabled=True, limit=200),
+        discount_tiers=discount_tiers_svc.list_tiers(conn, include_disabled=True, limit=200),
+        today=cfg.today_local().isoformat(),  # ISO string: lexically comparable with expires_date
+        prev_offset=max(0, offset - limit),
+        next_offset=offset + limit,
+        has_prev=offset > 0,
+        has_next=offset + limit < data["total"],
+        url_for=_make_url_builder(request),
+    )
+
+
+@router.get("/reports")
+def reports_page(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict | None = Depends(get_current_user),
+    tab: str = Query(default="monthly", pattern="^(monthly|yearly|efficiency)$"),
+    month: str | None = Query(default=None),
+    year: int | None = Query(default=None),
+):
+    redirect = _require_login(user)
+    if redirect:
+        return redirect
+    cfg: Config = request.app.state.config
+    today = cfg.today_local()
+    month_value = month or today.strftime("%Y-%m")
+    year_value = year or today.year
+
+    data = None
+    try:
+        if tab == "monthly":
+            data = reports.monthly(conn, cfg, month_value)
+        elif tab == "yearly":
+            data = reports.yearly(conn, cfg, year_value)
+        else:
+            data = reports.efficiency(conn, cfg, year_value)
+    except ApiError:
+        # Bad manual query input (e.g. month=2026-99): fall back to defaults
+        # instead of rendering a JSON error page. The API keeps strict 400s.
+        month_value = today.strftime("%Y-%m")
+        year_value = today.year
+        if tab == "monthly":
+            data = reports.monthly(conn, cfg, month_value)
+        elif tab == "yearly":
+            data = reports.yearly(conn, cfg, year_value)
+        else:
+            data = reports.efficiency(conn, cfg, year_value)
+
+    # Year picker: years present in data, plus the current one, newest first.
+    year_options = sorted(set(reports.available_years(conn)) | {str(year_value)}, reverse=True)
+
+    return render(
+        request, "reports.html",
+        page_id="reports", title="reports.title", user=user,
+        tab=tab, month_value=month_value, year_value=year_value,
+        year_options=year_options,
+        data=data,
+        currency_symbol=cfg.currency_symbol,
+        today_text=today.strftime("%Y-%m-%d %a"),
+    )
+
+
+@router.get("/trash")
+def trash_page(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict | None = Depends(get_current_user),
+    entity: str | None = Query(default=None),
+    kw: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=PAGE_SIZE, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    redirect = _require_login(user)
+    if redirect:
+        return redirect
+    data = trash.list_deleted(conn, entity=entity, kw=kw, limit=limit, offset=offset)
+    return render(
+        request, "trash.html",
+        page_id="trash", title="trash.title", user=user,
+        data=data,
+        entity=entity or "", kw=kw or "",
+        entity_options=[(key, i18n.t("trash.entity." + key)) for key in trash.ENTITY_ORDER],
+        prev_offset=max(0, offset - limit),
+        next_offset=offset + limit,
+        has_prev=offset > 0,
+        has_next=offset + limit < data["total"],
+        url_for=_make_url_builder(request),
+    )
+
+
+@router.get("/audit")
+def audit_page(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict | None = Depends(get_current_user),
+    action: str | None = Query(default=None, max_length=64),
+    username: str | None = Query(default=None, max_length=64),
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
+    limit: int = Query(default=PAGE_SIZE, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    redirect = _require_login(user)
+    if redirect:
+        return redirect
+    data = auditlog.list_events(conn, action=action, username=username,
+                                date_from=date_from, date_to=date_to,
+                                limit=limit, offset=offset)
+    # Label lookup covering every audited entity type (incl. non-trash ones).
+    entity_labels = {key: i18n.t("trash.entity." + key) for key in trash.ENTITY_ORDER}
+    entity_labels.update({
+        "user": i18n.t("audit.entity.user"),
+        "token": i18n.t("audit.entity.token"),
+        "database": i18n.t("audit.entity.database"),
+    })
+    return render(
+        request, "audit.html",
+        page_id="audit", title="audit.title", user=user,
+        data=data,
+        action=action or "", username=username or "",
+        date_from=date_from or "", date_to=date_to or "",
+        entity_labels=entity_labels,
+        prev_offset=max(0, offset - limit),
+        next_offset=offset + limit,
+        has_prev=offset > 0,
+        has_next=offset + limit < data["total"],
+        url_for=_make_url_builder(request),
+    )
+
+
+@router.get("/backup")
+def backup_page(
+    request: Request,
+    user: dict | None = Depends(get_current_user),
+):
+    redirect = _require_login(user)
+    if redirect:
+        return redirect
+    return render(request, "backup.html", page_id="backup", title="backup.title", user=user)
+
+
+@router.get("/accounts")
+def accounts_page(
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict | None = Depends(get_current_user),
+):
+    redirect = _require_login(user)
+    if redirect:
+        return redirect
+    sessions = users.list_sessions(conn, user["id"], current_sid=request.cookies.get("driveops_session"))
+    token_list = tokens.list_tokens(conn)
+    return render(
+        request, "accounts.html",
+        page_id="accounts", title="accounts.title", user=user,
+        sessions=sessions,
+        tokens=token_list,
     )

@@ -14,6 +14,7 @@
     <a class="link {{ 'active' if direction == 'desc' }}" href="{{ url_for(offset=0, direction='desc') }}">↓</a>
     <a class="link {{ 'active' if direction == 'asc' }}" href="{{ url_for(offset=0, direction='asc') }}">↑</a>
   </div>
+  <button class="btn" data-action="batch-entry-new">{{ t('shifts.batch') }}</button>
   <button class="btn primary" data-open-drawer="shift-drawer" data-mode="create">{{ t('shifts.new') }}</button>
 </div>
 
@@ -45,6 +46,7 @@
           <td class="clip" title="{{ item.note }}">{{ item.note or '—' }}</td>
           <td class="row-actions">
             <a class="btn small ghost" href="/orders?shift_date={{ item.work_date }}">{{ t('shifts.view_orders') }}</a>
+            <button class="btn small" data-action="batch-entry" data-date="{{ item.work_date }}">{{ t('shifts.batch') }}</button>
             <button class="btn small" data-open-drawer="shift-drawer" data-mode="edit" data-payload='{{ item | pretty }}'>{{ t('common.edit') }}</button>
             <button class="btn small danger ghost" data-action="delete-shift" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
           </td>
@@ -85,4 +87,67 @@
     </div>
   </form>
 </div>
+
+<div class="drawer drawer-wide" id="batch-drawer" hidden>
+  <div class="drawer-head"><span>{{ t('shifts.batch_title') }}</span>
+    <button type="button" class="icon-btn" data-close-drawer aria-label="{{ t('common.close') }}">✕</button></div>
+  <form id="batch-form" class="stack">
+    <label>{{ t('shifts.batch_shift_label') }}
+      <select id="batch-shift" required>
+        <option value="">—</option>
+        {% for s in shift_options %}<option value="{{ s.work_date }}">{{ s.work_date }}（{{ s.start_time }}–{{ s.end_time }}）</option>{% endfor %}
+      </select>
+    </label>
+
+    <div id="batch-rows" class="batch-rows"></div>
+
+    <button type="button" class="btn ghost block" id="batch-add-row">+ {{ t('shifts.batch_add_row') }}</button>
+
+    <div class="dup-warning" id="batch-dup-warning" hidden>
+      <div class="dup-title">{{ t('shifts.batch_dup_title') }}</div>
+      <div class="dup-detail" id="batch-dup-detail"></div>
+      <div class="dup-detail">{{ t('shifts.batch_dup_hint') }}</div>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="submit" class="btn primary">{{ t('common.save') }}</button>
+    </div>
+  </form>
+</div>
+
+<template id="batch-row-proto">
+  <div class="batch-row">
+    <div class="batch-row-head">
+      <span class="batch-row-label"></span>
+      <button type="button" class="btn small danger ghost batch-remove">{{ t('shifts.batch_remove_row') }}</button>
+    </div>
+    <div class="field-row">
+      <label>{{ t('orders.accepted_label') }}<input type="time" class="b-accepted" required></label>
+      <label>{{ t('orders.completed_label') }}<input type="time" class="b-completed"></label>
+    </div>
+    <div class="field-row">
+      <label>{{ t('orders.platform_label') }}
+        <select class="b-platform" required>
+          <option value="">—</option>
+          {% for p in platform_options %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>{{ t('orders.amount_label') }}<input type="text" class="input b-amount" inputmode="decimal" placeholder="0.00" required></label>
+    </div>
+    <div class="field-row">
+      <label>{{ t('orders.received_label') }}<input type="text" class="input b-received" inputmode="decimal" placeholder="0.00"></label>
+      <label>{{ t('orders.card_label') }}
+        <select class="b-card">
+          <option value="">—</option>
+          {% for c in card_options %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <label>{{ t('orders.note_label') }}<input type="text" class="input b-note" maxlength="200"></label>
+    <label class="check batch-confirm-wrap" hidden>
+      <input type="checkbox" class="b-confirm"> {{ t('orders.dup_confirm') }}
+    </label>
+  </div>
+</template>
 {% endblock %}

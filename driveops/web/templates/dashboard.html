@@ -7,6 +7,8 @@
 <section class="stat-grid">
   <div class="stat-card"><div class="stat-label">{{ t('dash.month_flow') }}</div><div class="stat-value num">{{ data.currency_symbol }}{{ data.month_flow }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('dash.month_received') }}</div><div class="stat-value num">{{ data.currency_symbol }}{{ data.month_received }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('dash.month_expenses') }}</div><div class="stat-value num">{{ data.currency_symbol }}{{ data.month_expenses }}</div></div>
+  <div class="stat-card"><div class="stat-label">{{ t('dash.month_net') }}</div><div class="stat-value num">{{ data.currency_symbol }}{{ data.month_net }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('dash.month_hourly') }}</div><div class="stat-value num">{{ data.currency_symbol }}{{ data.month_hourly if data.month_hourly is not none else '—' }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('dash.month_orders') }}</div><div class="stat-value num">{{ data.month_orders }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('dash.month_shifts') }}</div><div class="stat-value num">{{ data.month_shifts }}</div></div>
@@ -20,8 +22,14 @@
       <li class="todo-item {{ 'warn' if data.unsettled_all > 0 }}">
         <a href="/orders?status=unsettled">{{ t('dash.unsettled', n=data.unsettled_all) if data.unsettled_all > 0 else t('dash.unsettled_zero') }}</a>
       </li>
-      <li class="todo-item muted"><span>{{ t('dash.cards_m2') }}</span></li>
-      <li class="todo-item muted"><span>{{ t('dash.trash_m2') }}</span></li>
+      <li class="todo-item {{ 'warn' if data.expiring_cards }}">
+        <a href="/cards">{{ t('dash.cards_due', n=data.expiring_cards | length, days=data.card_warn_days) if data.expiring_cards else t('dash.cards_due_zero') }}</a>
+      </li>
+      {% for card in data.expiring_cards %}
+      <li class="todo-item sub {{ 'warn' if card.days_left < 0 }}">
+        <a href="/cards">{{ card.label }} · {{ card.expires_date }}{% if card.days_left < 0 %}（{{ t('dash.card_expired') }}）{% endif %}</a>
+      </li>
+      {% endfor %}
     </ul>
     <div class="panel-head">{{ t('dash.quick') }}</div>
     <div class="quick-row">

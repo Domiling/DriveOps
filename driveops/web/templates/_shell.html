@@ -7,15 +7,15 @@
       <a class="nav-item {{ 'active' if page_id == 'dashboard' }}" href="/">{{ t('nav.dashboard') }}</a>
       <a class="nav-item {{ 'active' if page_id == 'shifts' }}" href="/shifts">{{ t('nav.shifts') }}</a>
       <a class="nav-item {{ 'active' if page_id == 'orders' }}" href="/orders">{{ t('nav.orders') }}</a>
+      <a class="nav-item {{ 'active' if page_id == 'expenses' }}" href="/expenses">{{ t('nav.expenses') }}</a>
+      <a class="nav-item {{ 'active' if page_id == 'cards' }}" href="/cards">{{ t('nav.cards') }}</a>
       <a class="nav-item {{ 'active' if page_id == 'platforms' }}" href="/platforms">{{ t('nav.platforms') }}</a>
-      <div class="nav-group">{{ t('nav.group_planned') }}</div>
-      <span class="nav-item disabled">{{ t('nav.expenses') }}</span>
-      <span class="nav-item disabled">{{ t('nav.cards') }}</span>
-      <span class="nav-item disabled">{{ t('nav.reports') }}</span>
-      <span class="nav-item disabled">{{ t('nav.trash') }}</span>
-      <span class="nav-item disabled">{{ t('nav.audit') }}</span>
-      <span class="nav-item disabled">{{ t('nav.backup') }}</span>
-      <span class="nav-item disabled">{{ t('nav.accounts') }}</span>
+      <a class="nav-item {{ 'active' if page_id == 'reports' }}" href="/reports">{{ t('nav.reports') }}</a>
+      <div class="nav-group">{{ t('nav.group_system') }}</div>
+      <a class="nav-item {{ 'active' if page_id == 'trash' }}" href="/trash">{{ t('nav.trash') }}</a>
+      <a class="nav-item {{ 'active' if page_id == 'audit' }}" href="/audit">{{ t('nav.audit') }}</a>
+      <a class="nav-item {{ 'active' if page_id == 'backup' }}" href="/backup">{{ t('nav.backup') }}</a>
+      <a class="nav-item {{ 'active' if page_id == 'accounts' }}" href="/accounts">{{ t('nav.accounts') }}</a>
     </nav>
     <div class="sidebar-foot">v{{ version }}</div>
   </aside>

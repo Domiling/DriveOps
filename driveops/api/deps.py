@@ -9,6 +9,7 @@ from fastapi import Depends, Request, Response
 
 from .. import db, i18n, security
 from ..errors import ApiError
+from ..services import tokens as tokens_service
 from ..services import users
 
 SESSION_COOKIE = "driveops_session"
@@ -28,6 +29,11 @@ def get_db(request: Request) -> Iterator[sqlite3.Connection]:
 
 
 def get_current_user(request: Request, conn: sqlite3.Connection = Depends(get_db)) -> dict | None:
+    """Resolve the caller: X-API-Token header first (script clients), then the
+    session cookie (browsers)."""
+    api_token = request.headers.get(API_TOKEN_HEADER)
+    if api_token:
+        return tokens_service.authenticate(conn, api_token)
     sid = request.cookies.get(SESSION_COOKIE)
     if not sid:
         return None
