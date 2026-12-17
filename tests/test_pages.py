@@ -105,6 +105,11 @@ def test_reports_tabs_render(client, cfg, authed):
     assert "60.00" in monthly.text
     assert "页面报表平台" in monthly.text
     assert "页面报表油费" in monthly.text
+    # 0.6.0 月报增强：逐日出车月历、按时段分布、扣费列与班次时薪分布
+    assert "逐日出车" in monthly.text
+    assert "按时段分布" in monthly.text
+    assert "扣费" in monthly.text
+    assert "班次时薪分布" in monthly.text
 
     yearly = client.get("/reports?tab=yearly&year=2026")
     assert yearly.status_code == 200

@@ -106,7 +106,34 @@ def test_monthly_charts_adapter():
     assert category["rows"][0]["title"] == "油费：¥100.00"
 
     empty = charts.monthly_charts({"by_platform": [], "by_category": []}, "¥")
-    assert empty == {"platform": None, "category": None}
+    assert empty == {"platform": None, "category": None, "hourly_bands": None}
+
+
+def test_monthly_charts_hourly_bands_adapter():
+    """班次时薪分布图：无班数据不出图；有数据时各桶为「{n} 班」标签。"""
+    empty = charts.monthly_charts({"hourly_bands": {"bands": []}}, "¥")
+    assert empty["hourly_bands"] is None
+    zero = charts.monthly_charts({"hourly_bands": {"bands": [
+        {"label": "＜10", "shift_count": 0},
+        {"label": "10–20", "shift_count": 0},
+    ]}}, "¥")
+    assert zero["hourly_bands"] is None
+
+    data = {"hourly_bands": {"bands": [
+        {"label": "＜10", "shift_count": 0},
+        {"label": "10–20", "shift_count": 2},
+        {"label": "20–30", "shift_count": 0},
+        {"label": "30–50", "shift_count": 1},
+        {"label": "≥50", "shift_count": 0},
+    ]}}
+    chart = charts.monthly_charts(data, "¥")["hourly_bands"]
+    assert chart["caption"] == "班次时薪分布（班数）"
+    displays = [row["display"] for row in chart["rows"]]
+    assert displays[0] == "0 班"
+    assert displays[1] == "2 班"
+    assert displays[3] == "1 班"
+    # 桶值全部按班数等比：2 班的条宽是 1 班的两倍
+    assert Decimal(chart["rows"][1]["bar_w"]) == Decimal(chart["rows"][3]["bar_w"]) * 2
 
 
 def test_monthly_page_renders_inline_svg_charts(client, cfg, authed):

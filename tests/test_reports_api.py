@@ -240,3 +240,111 @@ def test_card_cost_enters_monthly_and_yearly_net(client, authed):
 def test_reports_require_auth(client):
     for path in ("/api/v1/reports/monthly", "/api/v1/reports/yearly", "/api/v1/reports/efficiency"):
         assert client.get(path).status_code == 401
+
+
+# ---------- 0.6.0 月报增强：扣费/单均、班次时薪、时段分布、较上月 ----------
+
+
+def test_monthly_platform_deduction_and_per_order(client, authed):
+    """扣费 = 已结清流水 − 到账（未结清订单不计入）；单均到账 = 到账 ÷ 单量。"""
+    _seed_month(client, authed)
+    data = client.get("/api/v1/reports/monthly?month=2026-03").json()["data"]
+    platforms = {row["platform_name"]: row for row in data["by_platform"]}
+
+    a = platforms["报表平台A"]
+    # 流水 70（其中 20 未结清）→ 已结清流水 50，扣费 = 50 − 45 = 5.00
+    assert a["deduction"] == "5.00"
+    assert a["received_per_order"] == "22.50"  # 45 / 2 单
+    b = platforms["报表平台B"]
+    assert b["deduction"] == "0.00"
+    assert b["received_per_order"] == "30.00"
+
+    # 各平台扣费之和 = summary（流水 − 未结清流水 − 到账）
+    total = sum(Decimal(r["deduction"]) for r in data["by_platform"])
+    assert total == Decimal(data["summary"]["flow"]) - Decimal(data["summary"]["unsettled_flow"]) - Decimal(data["summary"]["received"])
+
+
+def test_monthly_shift_hourly_column(client, authed):
+    _seed_month(client, authed)
+    data = client.get("/api/v1/reports/monthly?month=2026-03").json()["data"]
+    assert data["shifts"][0]["hourly"] == "12.5"  # 75 / 6h，与 summary.hourly 同口径
+
+
+def test_monthly_hourly_bands(client, authed):
+    """各桶班数之和 = 可计算时薪的班次数；两端记录与明细一致。"""
+    _seed_month(client, authed)
+    data = client.get("/api/v1/reports/monthly?month=2026-03").json()["data"]
+    bands = data["hourly_bands"]
+    counts = [b["shift_count"] for b in bands["bands"]]
+    assert sum(counts) == 1
+    assert counts[1] == 1  # 时薪 12.5 → 10–20 档
+    assert bands["best"]["work_date"] == "2026-03-05"
+    assert bands["worst"] == bands["best"]  # 只有一班时两端相同
+    assert bands["skipped"] == 0
+
+
+def test_monthly_hour_distribution(client, authed):
+    """固定 24 档：空档为 0，跨午夜接单按钟点归档，分项之和等于 summary。"""
+    ctx = _seed_month(client, authed)
+    # 跨午夜班次内 01:30 接单 → 归 01 档
+    make_order(client, authed, "2026-03-05", ctx["b"]["id"],
+               accepted_time="01:30", amount="10.00", received_amount="10.00")
+
+    data = client.get("/api/v1/reports/monthly?month=2026-03").json()["data"]
+    hours = data["hours"]
+    assert len(hours) == 24
+    assert sum(h["order_count"] for h in hours) == data["summary"]["order_count"] == 4
+    assert sum(Decimal(h["received"]) for h in hours) == Decimal(data["summary"]["received"]) == Decimal("85.00")
+
+    by_hour = {h["hour"]: h for h in hours}
+    assert by_hour["01"]["order_count"] == 1
+    assert by_hour["01"]["received"] == "10.00"
+    assert by_hour["20"]["received_per_order"] == "45.00"  # 45 / 1 单
+    # 未结算订单只计单量、不计到账（单均有意义：0.00）
+    assert by_hour["23"]["order_count"] == 1
+    assert by_hour["23"]["received"] == "0.00"
+    assert by_hour["23"]["received_per_order"] == "0.00"
+    # 空档显示 0
+    empty = by_hour["05"]
+    assert empty["order_count"] == 0
+    assert empty["received"] == "0.00"
+    assert empty["received_per_order"] is None
+
+
+def test_monthly_compare_with_prev_month(client, authed):
+    """环比与上一个月独立查询同一口径，差值一致。"""
+    ctx = _seed_month(client, authed)
+    make_shift(client, authed, "2026-02-10", start="19:00", end="23:00")  # 4h
+    make_order(client, authed, "2026-02-10", ctx["a"]["id"],
+               accepted_time="20:00", amount="60.00", received_amount="55.00")
+    make_expense(client, authed, ctx["fuel"]["id"], "2026-02-11", amount="10.00")
+
+    data = client.get("/api/v1/reports/monthly?month=2026-03").json()["data"]
+    compare = data["compare"]
+    assert compare["month"] == "2026-02"
+    assert compare["available"] is True
+
+    prev = client.get("/api/v1/reports/monthly?month=2026-02").json()["data"]
+    assert Decimal(compare["received_diff"]) == Decimal(data["summary"]["received"]) - Decimal(prev["summary"]["received"])
+    assert Decimal(compare["net_diff"]) == Decimal(data["summary"]["net"]) - Decimal(prev["summary"]["net"])
+    assert compare["minutes_diff"] == data["summary"]["minutes"] - prev["summary"]["minutes"]
+    # 具体数值锚定：到账 75 − 55，净入 (75−125.50) − (55−10)
+    assert compare["received_diff"] == "+20.00"
+    assert compare["net_diff"] == "-95.50"
+    assert compare["minutes_diff"] == 120
+
+
+def test_monthly_compare_hidden_without_prev(client, authed):
+    """上月无班次与订单时 available=False，页面隐藏对比但不报错。"""
+    _seed_month(client, authed)
+    data = client.get("/api/v1/reports/monthly?month=2026-03").json()["data"]
+    assert data["compare"]["available"] is False
+    assert data["compare"]["month"] == "2026-02"
+
+    # 空月同样安全
+    empty = client.get("/api/v1/reports/monthly?month=2030-01").json()["data"]
+    assert empty["compare"]["available"] is False
+    assert len(empty["hours"]) == 24
+    assert all(h["order_count"] == 0 for h in empty["hours"])
+    assert all(b["shift_count"] == 0 for b in empty["hourly_bands"]["bands"])
+    assert empty["hourly_bands"]["best"] is None

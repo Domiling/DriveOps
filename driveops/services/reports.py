@@ -67,6 +67,55 @@ def _hourly(received_minor: int, minutes: int, decimals: int) -> str | None:
     return str((_major(received_minor, decimals) / hours).quantize(_ROUND_1, rounding=ROUND_HALF_UP))
 
 
+def _signed_minor(minor: int, decimals: int) -> str:
+    """带符号金额文本：正数前缀「+」，负数由 format_minor 自带「-」。"""
+    sign = "+" if minor > 0 else ""
+    return sign + format_minor(minor, decimals)
+
+
+def _prev_month(month: str) -> str:
+    """YYYY-MM 的上一个自然月。"""
+    year, mon = int(month[:4]), int(month[5:7])
+    return f"{year - 1}-12" if mon == 1 else f"{year}-{mon - 1:02d}"
+
+
+def _shift_hourly(received: str, minutes: int) -> str | None:
+    """单班时薪 = 该班到账 ÷ 该班在线小时；分母为零时返回 None。
+
+    口径与 summary.hourly 一致（分母为班次时长）。输入是 format_minor
+    生成的展示字符串（可能带千分位），Decimal 解析不影响精度，全程不用 float。
+    """
+    if minutes <= 0:
+        return None
+    hours = Decimal(minutes) / Decimal(60)
+    return str(
+        (Decimal(received.replace(",", "")) / hours).quantize(_ROUND_1, rounding=ROUND_HALF_UP)
+    )
+
+
+# 班次时薪分布的分桶边界（时薪 = 该班到账 ÷ 该班在线小时）。分桶口径
+# 文档化于 README「统计口径」；修改边界须同步更新 README 与测试。
+_HOURLY_BAND_EDGES = (Decimal("10"), Decimal("20"), Decimal("30"), Decimal("50"))
+_HOURLY_BAND_LABEL_KEYS = (
+    "reports.hourly_band_lt10",
+    "reports.hourly_band_10",
+    "reports.hourly_band_20",
+    "reports.hourly_band_30",
+    "reports.hourly_band_50",
+)
+
+
+def _hourly_band_index(hourly: str | None) -> int | None:
+    """把班次时薪归入分布分桶（<10 / 10–20 / 20–30 / 30–50 / ≥50）。"""
+    if hourly is None:
+        return None
+    value = Decimal(hourly)
+    for index, edge in enumerate(_HOURLY_BAND_EDGES):
+        if value < edge:
+            return index
+    return len(_HOURLY_BAND_EDGES)
+
+
 def _card_cost(conn: sqlite3.Connection, date_from: str, date_to: str) -> int:
     """指定含首尾日期范围内的免佣卡成本合计（按购买日期归月，仅存活卡）。"""
     row = conn.execute(
@@ -115,7 +164,7 @@ def _shift_stats(conn: sqlite3.Connection, date_from: str, date_to: str) -> tupl
 
 
 def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
-    """月度结算：月度汇总 + 分平台 + 分支出类别 + 班次明细。"""
+    """月度结算：月度汇总 + 较上月 + 分平台 + 分支出类别 + 时段分布 + 班次明细。"""
     if month is None or month == "":
         month = cfg.today_local().strftime("%Y-%m")
     date_from, date_to = _parse_month(month)
@@ -148,6 +197,24 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
         "hourly": _hourly(orders["received_minor"], minutes, decimals),
     }
 
+    # 较上月：对上一个月复用同一套聚合口径取数；上月既无班次也无订单时
+    # available=False，由页面决定是否隐藏对比（API 始终返回差值本身）。
+    prev_from, prev_to = _parse_month(_prev_month(month))
+    prev_orders = _order_totals(conn, prev_from, prev_to)
+    prev_shift_count, prev_minutes = _shift_stats(conn, prev_from, prev_to)
+    prev_net_minor = (
+        prev_orders["received_minor"]
+        - expenses_service.sum_range(conn, prev_from, prev_to)
+        - _card_cost(conn, prev_from, prev_to)
+    )
+    compare = {
+        "month": _prev_month(month),
+        "available": prev_shift_count > 0 or prev_orders["order_count"] > 0,
+        "received_diff": _signed_minor(orders["received_minor"] - prev_orders["received_minor"], decimals),
+        "net_diff": _signed_minor(net_minor - prev_net_minor, decimals),
+        "minutes_diff": minutes - prev_minutes,
+    }
+
     platform_rows = db.rows(
         conn.execute(
             "SELECT o.platform_id, p.name AS platform_name, COUNT(*) AS order_count,"
@@ -155,6 +222,8 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
             " COALESCE(SUM(o.received_minor), 0) AS received_minor,"
             " COALESCE(SUM(o.rebate_minor), 0) AS rebate_minor,"
             " COALESCE(SUM(o.platform_fee_minor), 0) AS platform_fee_minor,"
+            " COALESCE(SUM(CASE WHEN o.received_minor IS NULL THEN o.amount_minor ELSE 0 END), 0)"
+            "   AS unsettled_flow_minor,"
             " SUM(CASE WHEN o.received_minor IS NULL THEN 1 ELSE 0 END) AS unsettled_count"
             " FROM orders o JOIN shifts s ON s.id = o.shift_id JOIN platforms p ON p.id = o.platform_id"
             " WHERE o.deleted_at IS NULL AND s.deleted_at IS NULL AND s.work_date >= ? AND s.work_date <= ?"
@@ -169,8 +238,22 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
             "order_count": r["order_count"],
             "flow": format_minor(r["flow_minor"], decimals),
             "received": format_minor(r["received_minor"], decimals),
+            # 扣费 = 已结清流水 − 到账；已结清流水 = 流水 − 未结清流水，
+            # 未结清订单不计入扣费（口径见 README「统计口径」）。
+            "deduction": format_minor(
+                r["flow_minor"] - r["unsettled_flow_minor"] - r["received_minor"], decimals
+            ),
+            "deduction_minor": r["flow_minor"] - r["unsettled_flow_minor"] - r["received_minor"],
             "rebate": format_minor(r["rebate_minor"], decimals),
             "platform_fee": format_minor(r["platform_fee_minor"], decimals),
+            "received_per_order": (
+                str(
+                    (Decimal(r["received_minor"]) / Decimal(r["order_count"]))
+                    .scaleb(-decimals)
+                    .quantize(_ROUND_2, rounding=ROUND_HALF_UP)
+                )
+                if r["order_count"] > 0 else None
+            ),
             "flow_minor": r["flow_minor"],
             "received_minor": r["received_minor"],
             "rebate_minor": r["rebate_minor"],
@@ -214,16 +297,77 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
             "order_count": s["order_count"],
             "flow": s["flow"],
             "received": s["received"],
+            "hourly": _shift_hourly(s["received"], s["duration_minutes"]),
             "unsettled_count": s["unsettled_count"],
         }
         for s in shift_rows
     ]
 
+    # 班次时薪分布：可计算时薪的班次分桶计数，并给出两端记录；
+    # 零时长班次（理论上是防御分支）单独计数、不计入分布。
+    band_counts = [0] * (len(_HOURLY_BAND_EDGES) + 1)
+    hourly_rows: list[tuple[Decimal, dict]] = []
+    skipped = 0
+    for s in shift_detail:
+        if s["hourly"] is None:
+            skipped += 1
+            continue
+        band_counts[_hourly_band_index(s["hourly"])] += 1
+        hourly_rows.append((Decimal(s["hourly"]), s))
+    best = max(hourly_rows, key=lambda item: item[0])[1] if hourly_rows else None
+    worst = min(hourly_rows, key=lambda item: item[0])[1] if hourly_rows else None
+    hourly_bands = {
+        "bands": [
+            {"label": i18n.t(key), "shift_count": band_counts[index]}
+            for index, key in enumerate(_HOURLY_BAND_LABEL_KEYS)
+        ],
+        "best": best,
+        "worst": worst,
+        "skipped": skipped,
+    }
+
+    # 按接单小时的时段分布：固定 24 档（00–23），空档显示 0；
+    # 订单按班次出门日期归月（与 summary 同口径），未结算订单只计单量。
+    hour_rows = db.rows(
+        conn.execute(
+            "SELECT substr(o.accepted_time, 1, 2) AS hh,"
+            " COUNT(*) AS order_count,"
+            " COALESCE(SUM(o.received_minor), 0) AS received_minor"
+            " FROM orders o JOIN shifts s ON s.id = o.shift_id"
+            " WHERE o.deleted_at IS NULL AND s.deleted_at IS NULL AND s.work_date >= ? AND s.work_date <= ?"
+            " GROUP BY hh",
+            (date_from, date_to),
+        )
+    )
+    by_hour = {r["hh"]: r for r in hour_rows}
+    hours = []
+    for h in range(24):
+        row = by_hour.get(f"{h:02d}")
+        count = row["order_count"] if row else 0
+        received_minor = row["received_minor"] if row else 0
+        hours.append({
+            "hour": f"{h:02d}",
+            "order_count": count,
+            "received": format_minor(received_minor, decimals),
+            "received_minor": received_minor,
+            "received_per_order": (
+                str(
+                    (Decimal(received_minor) / Decimal(count))
+                    .scaleb(-decimals)
+                    .quantize(_ROUND_2, rounding=ROUND_HALF_UP)
+                )
+                if count > 0 else None
+            ),
+        })
+
     return {
         "summary": summary,
+        "compare": compare,
         "by_platform": by_platform,
         "by_category": by_category,
+        "hours": hours,
         "shifts": shift_detail,
+        "hourly_bands": hourly_bands,
     }
 
 

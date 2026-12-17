@@ -30,6 +30,39 @@
   <div class="stat-card"><div class="stat-label">{{ t('reports.unsettled_flow') }}</div><div class="stat-value num">{{ currency_symbol }}{{ data.summary.unsettled_flow }}</div></div>
 </section>
 
+{% if data.compare.available %}
+<section class="compare-strip">
+  <span class="compare-label">{{ t('reports.compare_title', month=data.compare.month) }}</span>
+  <span>{{ t('reports.received') }} <b class="num">{{ data.compare.received_diff }}</b></span>
+  <span>{{ t('reports.net') }} <b class="num">{{ data.compare.net_diff }}</b></span>
+  <span>{{ t('reports.hours') }} <b class="num">{{ data.compare.minutes_diff | hours }}</b></span>
+</section>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-head">{{ t('reports.calendar_title') }}</div>
+  <div class="table-scroll">
+    <table class="table calendar-table">
+      <thead><tr>{% for i in range(7) %}<th>{{ t('topbar.weekday.' ~ i) }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for week in calendar_rows %}
+        <tr>
+          {% for cell in week %}
+          <td class="{{ '' if cell.in_month else 'cal-out' }}{{ ' cal-idle' if cell.in_month and not cell.order_count }}">
+            <div class="cal-day">{{ cell.day }}</div>
+            {% if cell.order_count %}
+            <div class="num cal-received">{{ currency_symbol }}{{ cell.received }}</div>
+            <div class="cal-meta">{{ t('reports.calendar_day_orders', n=cell.order_count) }} · {{ cell.minutes | hours }}h</div>
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
 <section class="panel">
   <div class="panel-head">{{ t('reports.by_platform') }}</div>
   {% if data.by_platform %}
@@ -42,8 +75,10 @@
           <th class="num">{{ t('reports.order_count') }}</th>
           <th class="num">{{ t('reports.flow') }}</th>
           <th class="num">{{ t('reports.received') }}</th>
+          <th class="num">{{ t('reports.deduction') }}</th>
           <th class="num">{{ t('reports.rebate') }}</th>
           <th class="num">{{ t('reports.platform_fee') }}</th>
+          <th class="num">{{ t('reports.received_per_order') }}</th>
           <th class="num">{{ t('reports.unsettled') }}</th>
         </tr>
       </thead>
@@ -54,14 +89,17 @@
           <td class="num">{{ row.order_count }}</td>
           <td class="num">{{ row.flow }}</td>
           <td class="num">{{ row.received }}</td>
+          <td class="num">{{ row.deduction }}</td>
           <td class="num">{{ row.rebate }}</td>
           <td class="num">{{ row.platform_fee }}</td>
+          <td class="num">{{ row.received_per_order or '—' }}</td>
           <td class="num">{{ row.unsettled_count or '—' }}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  <p class="muted">{{ t('reports.deduction_note') }}</p>
   {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
 </section>
 
@@ -89,6 +127,32 @@
 </section>
 
 <section class="panel">
+  <div class="panel-head">{{ t('reports.hours_title') }}</div>
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t('reports.hour_bucket') }}</th>
+          <th class="num">{{ t('reports.order_count') }}</th>
+          <th class="num">{{ t('reports.received') }}</th>
+          <th class="num">{{ t('reports.received_per_order') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in data.hours %}
+        <tr>
+          <td class="strong">{{ t('reports.hour_label', h=h.hour) }}</td>
+          <td class="num">{{ h.order_count or '—' }}</td>
+          <td class="num">{{ (currency_symbol ~ h.received) if h.order_count else '—' }}</td>
+          <td class="num">{{ h.received_per_order or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
   <div class="panel-head">{{ t('reports.shift_detail') }}</div>
   {% if data.shifts %}
   <div class="table-scroll">
@@ -100,6 +164,7 @@
           <th class="num">{{ t('reports.order_count') }}</th>
           <th class="num">{{ t('reports.flow') }}</th>
           <th class="num">{{ t('reports.received') }}</th>
+          <th class="num">{{ t('reports.hourly') }}</th>
           <th class="num">{{ t('reports.unsettled') }}</th>
         </tr>
       </thead>
@@ -112,12 +177,26 @@
           <td class="num">{{ s.order_count }}</td>
           <td class="num">{{ s.flow }}</td>
           <td class="num">{{ s.received }}</td>
+          <td class="num">{{ s.hourly or '—' }}</td>
           <td class="num">{{ s.unsettled_count or '—' }}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head">{{ t('reports.hourly_band_title') }}</div>
+  {% if data.shifts %}
+  {% if chart_data.hourly_bands %}{{ hbar(chart_data.hourly_bands) }}{% endif %}
+  <p class="muted">
+    {% if data.hourly_bands.best %}{{ t('reports.hourly_best', date=data.hourly_bands.best.work_date, hourly=data.hourly_bands.best.hourly, received=data.hourly_bands.best.received) }}<br>{% endif %}
+    {% if data.hourly_bands.worst %}{{ t('reports.hourly_worst', date=data.hourly_bands.worst.work_date, hourly=data.hourly_bands.worst.hourly, received=data.hourly_bands.worst.received) }}<br>{% endif %}
+    {% if data.hourly_bands.skipped %}{{ t('reports.hourly_skipped', n=data.hourly_bands.skipped) }}<br>{% endif %}
+    {% if not data.hourly_bands.best %}{{ t('reports.hourly_none') }}{% endif %}
+  </p>
   {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
 </section>
 

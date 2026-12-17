@@ -601,6 +601,21 @@ def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
 
     platform_caption = i18n.t("reports.chart_by_platform")
     category_caption = i18n.t("reports.chart_by_category")
+
+    # 班次时薪分布：只有存在可计算时薪的班次时才出图。
+    band_rows = (data.get("hourly_bands") or {}).get("bands") or []
+    band_items = []
+    if band_rows and sum(row["shift_count"] for row in band_rows) > 0:
+        for row in band_rows:
+            display = i18n.t("reports.band_count", n=row["shift_count"])
+            band_items.append({
+                "label": row["label"],
+                "value": row["shift_count"],
+                "display": display,
+                "title": i18n.t("reports.chart_row_title", label=row["label"], value=display),
+            })
+    band_caption = i18n.t("reports.chart_hourly_bands")
+
     return {
         "platform": horizontal_bars(
             platform_items,
@@ -613,6 +628,12 @@ def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
             caption=category_caption,
             aria_label=category_caption,
             gradient_id="chart-hbar-category",
+        ),
+        "hourly_bands": horizontal_bars(
+            band_items,
+            caption=band_caption,
+            aria_label=band_caption,
+            gradient_id="chart-hbar-hourly-bands",
         ),
     }
 

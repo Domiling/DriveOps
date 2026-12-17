@@ -574,6 +574,22 @@ td.num.unsettled { color: var(--warn); }
 .dash-columns { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
 .dash-columns > .panel { min-width: 0; }  /* allow grid items to shrink; inner tables scroll */
 
+/* ---------- 月报增强：较上月对比条与逐日出车月历 ---------- */
+.compare-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: var(--shadow-sm); padding: 10px 14px; margin-bottom: 16px; font-size: 13.5px;
+}
+.compare-strip .compare-label { font-weight: 700; }
+.compare-strip .num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.calendar-table { min-width: 560px; }
+.calendar-table td { vertical-align: top; height: 62px; }
+.calendar-table .cal-out { background: var(--panel-muted); color: var(--muted); }
+.calendar-table td.cal-idle { color: var(--muted); }
+.cal-day { font-weight: 700; font-size: 13px; }
+.cal-received { font-size: 12.5px; font-weight: 600; }
+.cal-meta { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+
 /* 待办提示：与全局卡片一致的浅底细边框列表，左侧状态圆点区分普通/预警。 */
 .todo-list { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .todo-item {

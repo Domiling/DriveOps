@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from urllib.parse import urlencode
 
@@ -295,6 +296,31 @@ def cards_page(
     )
 
 
+def _calendar_rows(month_value: str, shifts: list[dict]) -> list[list[dict]]:
+    """逐日出车月历视图模型：周一为首日，逐格展示当天到账与单量。
+
+    纯展示层换算（不引入新统计口径）：数据直接来自月报 shift_detail，
+    每个自然日最多一个班次，因此按 work_date 建索引即可；非本月日期
+    与未出车日期由模板置灰。
+    """
+    year, mon = int(month_value[:4]), int(month_value[5:7])
+    by_date = {s["work_date"]: s for s in shifts}
+    rows: list[list[dict]] = []
+    for week in calendar.Calendar(firstweekday=0).monthdatescalendar(year, mon):
+        cells = []
+        for day in week:
+            shift = by_date.get(day.isoformat())
+            cells.append({
+                "day": day.day,
+                "in_month": day.month == mon,
+                "order_count": shift["order_count"] if shift else None,
+                "received": shift["received"] if shift else None,
+                "minutes": shift["duration_minutes"] if shift else None,
+            })
+        rows.append(cells)
+    return rows
+
+
 @router.get("/reports")
 def reports_page(
     request: Request,
@@ -339,6 +365,7 @@ def reports_page(
     metric_key = charts.resolve_metric(tab, metric)
     if tab == "monthly":
         chart_data = charts.monthly_charts(data, cfg.currency_symbol, cfg.currency_decimals)
+        calendar_rows = _calendar_rows(month_value, data["shifts"])
     elif tab == "yearly":
         chart_data = {
             "yearly": charts.yearly_chart(
@@ -357,6 +384,7 @@ def reports_page(
         year_options=year_options,
         data=data,
         chart_data=chart_data,
+        calendar_rows=calendar_rows if tab == "monthly" else None,
         metric=metric_key,
         metric_options=charts.metric_options(tab),
         currency_symbol=cfg.currency_symbol,
