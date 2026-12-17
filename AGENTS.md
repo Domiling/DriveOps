@@ -37,3 +37,4 @@
 - [ ] 未触碰已发布的迁移文件与 `data/` 目录
 - [ ] 新文案已进 `i18n.py`；无硬编码业务常量
 - [ ] CHANGELOG.md 更新
+- [ ] README 与实装进度同步：功能状态表、里程碑说明跟随本次改动更新；README 不写死版本号（版本事实源为 `driveops/version.py` 与 `CHANGELOG.md`）

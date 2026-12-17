@@ -3,7 +3,7 @@
 DriveOps 是一套**自部署**的代驾业务管理后台（Business Management Admin）：用统一的网页界面完成代驾业务数据的查询、录入、修改、删除、统计与系统配置。面向任意代驾/跑单从业者，**不绑定任何平台、费率或卡规则**——平台、抽成、卡类型、货币、时区等全部作为用户可配置的数据存在。
 
 - 技术栈：Python 3.11+ · FastAPI + Uvicorn（单进程）· Jinja2 服务端渲染 + 原生 JS（无前端框架、无 CDN、无构建链）· SQLite（WAL）
-- 当前版本：`0.2.0`（M2 已发布；下一里程碑 M3，见「升级机制」）
+- 当前版本：见 `CHANGELOG.md` 与 `GET /api/v1/system/version`（README 不维护版本号副本；M2 已发布，下一里程碑 M3，见「升级机制」）
 - 许可证：MIT
 
 ---
@@ -260,7 +260,7 @@ Docker 形态下数据固定在 `/data` 卷，程序在 `/app`，升级 = 更换
 | `GET\|POST /tokens` `POST /tokens/{id}/revoke` `DELETE /tokens/{id}` | API 令牌管理（创建返回明文一次，仅存哈希；`scope=read\|write`，默认 `read`） | ✅ |
 | `GET /backup/export` `POST /backup/import` | 备份快照下载 / 导入（导入需 `confirm=true`，带完整性、表结构与迁移版本校验） | ✅ |
 | `POST /auth/logout-others` | 下线当前账号的其他会话 | ✅ |
-| `/settings` | 设置界面 | 后续里程碑 |
+| `GET /settings` `PUT /api/v1/settings` | 系统设置界面（时区切换、临期卡提醒窗口；修改写审计） | ✅ |
 
 ---
 
