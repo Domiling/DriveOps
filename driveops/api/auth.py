@@ -40,6 +40,11 @@ class UsernameIn(BaseModel):
     username: str
 
 
+class DisplayNameIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: str
+
+
 @router.get("/csrf")
 def csrf_bootstrap(request: Request) -> dict:
     """签发（或返回既有的）CSRF token，供纯 API 客户端登录使用。"""
@@ -117,6 +122,22 @@ def change_username(
         conn,
         user=user,
         new_username=payload.username,
+        ip=request.client.host if request.client else "",
+    )
+    return ok(users.public_user(updated))
+
+
+@router.post("/display-name")
+def change_display_name(
+    payload: DisplayNameIn,
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict = Depends(require_user),
+) -> dict:
+    updated = users.change_display_name(
+        conn,
+        user=user,
+        new_display_name=payload.display_name,
         ip=request.client.host if request.client else "",
     )
     return ok(users.public_user(updated))

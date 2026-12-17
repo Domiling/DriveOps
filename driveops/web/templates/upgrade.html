@@ -10,12 +10,12 @@
   </div>
   <div class="upgrade-topbar">{{ theme_toggle() }}</div>
   <main class="upgrade-card" id="upgrade-card" aria-live="polite">
-    <div class="upgrade-brand"><span class="brand-mark">D</span><span class="brand-name">{{ app_name }}</span></div>
+    <div class="upgrade-brand"><img class="brand-mark" src="/static/driveops-logo.png?v={{ asset_version }}" alt=""><span class="brand-name">{{ app_name }}</span></div>
 
     <div id="upgrade-progress-view">
       <div class="upgrade-visual" aria-hidden="true">
         <div class="upgrade-spinner"></div>
-        <div class="upgrade-spinner-core">D</div>
+        <div class="upgrade-spinner-core"><img src="/static/driveops-logo.png?v={{ asset_version }}" alt=""></div>
       </div>
       <h1 class="upgrade-heading">{{ t('upgrade.title') }}</h1>
       <p class="upgrade-sub">{{ t('upgrade.subtitle') }}</p>

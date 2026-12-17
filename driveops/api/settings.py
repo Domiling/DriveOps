@@ -1,4 +1,4 @@
-"""运行时设置端点：查看与修改（时区、临期卡提醒窗口）。
+"""运行时设置端点：查看与修改时区、提醒窗口和备份计划。
 
 写操作需要可写凭据并写审计；请求体 extra="forbid"。
 """
@@ -22,6 +22,11 @@ class SettingsIn(BaseModel):
     # None（显式 null）表示恢复默认（清除数据库覆盖值）。
     timezone: str | None = None
     card_expiry_warn_days: int | None = None
+    backup_schedule_enabled: bool | None = None
+    backup_interval_hours: int | None = None
+    backup_cleanup_enabled: bool | None = None
+    backup_cleanup_interval_days: int | None = None
+    backup_retention_days: int | None = None
 
 
 @router.get("")

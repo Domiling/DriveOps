@@ -33,7 +33,19 @@
 <div class="panel">
   {% if data['items'] %}
   <div class="table-scroll">
-    <table class="table">
+    <table class="table orders-table">
+      <colgroup>
+        <col class="order-col-date">
+        <col class="order-col-platform">
+        <col class="order-col-time">
+        <col class="order-col-time">
+        <col class="order-col-amount">
+        <col class="order-col-amount">
+        <col class="order-col-status">
+        <col class="order-col-card">
+        <col class="order-col-note">
+        <col class="order-col-actions">
+      </colgroup>
       <thead>
         <tr>
           <th><a class="link" href="{{ url_for(offset=0, sort='shift_date', direction=('asc' if direction == 'desc' else 'desc') if sort == 'shift_date' else 'desc') }}">{{ t('orders.date') }}{{ ' ↓' if sort == 'shift_date' and direction == 'desc' else ' ↑' if sort == 'shift_date' else '' }}</a></th>

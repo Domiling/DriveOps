@@ -917,14 +917,13 @@
   /* ---------- 页面：备份 ---------- */
   function initBackup() {
     var form = $("#backup-import-form");
-    if (!form) return;
     var checkbox = $("#backup-import-confirm");
     var button = $("#backup-import-btn");
     var fileInput = $("#backup-import-file");
     if (checkbox && button) {
       checkbox.addEventListener("change", function () { button.disabled = !checkbox.checked; });
     }
-    form.addEventListener("submit", function (e) {
+    if (form) form.addEventListener("submit", function (e) {
       e.preventDefault();
       if (!checkbox || !checkbox.checked) return;
       var file = fileInput && fileInput.files && fileInput.files[0];
@@ -952,6 +951,81 @@
         if (checkbox) button.disabled = !(checkbox && checkbox.checked);
       });
     });
+
+    var createBtn = $("#backup-create-btn");
+    if (createBtn) createBtn.addEventListener("click", function () {
+      if (createBtn.disabled) return;
+      createBtn.disabled = true;
+      createBtn.textContent = T["backup.create_running"];
+      api("POST", "/api/v1/backup/managed").then(function () {
+        toast(T["backup.create_ok"], "success");
+        window.location.reload();
+      }).catch(function (ex) {
+        toast(ex.message || T["err.backup_create_failed"], "error");
+        createBtn.disabled = false;
+        createBtn.textContent = T["backup.create_btn"];
+      });
+    });
+
+    var scheduleForm = $("#backup-schedule-form");
+    if (scheduleForm) scheduleForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var saveBtn = $("#backup-schedule-save");
+      if (saveBtn) saveBtn.disabled = true;
+      api("PUT", "/api/v1/settings", {
+        backup_schedule_enabled: !!$("#backup-schedule-enabled").checked,
+        backup_interval_hours: parseInt($("#backup-interval-hours").value, 10),
+        backup_cleanup_enabled: !!$("#backup-cleanup-enabled").checked,
+        backup_cleanup_interval_days: parseInt($("#backup-cleanup-interval-days").value, 10),
+        backup_retention_days: parseInt($("#backup-retention-days").value, 10)
+      }).then(function () {
+        toast(T["js.saved"], "success");
+        window.location.reload();
+      }).catch(function (ex) {
+        toast(T["js.save_failed"] + "：" + ex.message, "error");
+        if (saveBtn) saveBtn.disabled = false;
+      });
+    });
+
+    var deleteBackdrop = $("#backup-delete-backdrop");
+    var deleteAck = $("#backup-delete-confirm");
+    var deleteBtn = $("#backup-delete-btn");
+    var deleteName = $("#backup-delete-name");
+    var deleteError = $("#backup-delete-error");
+    var pendingBackupId = "";
+    if (deleteAck && deleteBtn) {
+      deleteAck.addEventListener("change", function () { deleteBtn.disabled = !deleteAck.checked; });
+    }
+    $all('[data-action="delete-backup"]').forEach(function (itemBtn) {
+      itemBtn.addEventListener("click", function () {
+        pendingBackupId = itemBtn.getAttribute("data-backup-id") || "";
+        if (!pendingBackupId || !deleteBackdrop) return;
+        if (deleteName) {
+          deleteName.textContent = T["backup.delete_name"]
+            .replace("{name}", pendingBackupId);
+        }
+        if (deleteAck) { deleteAck.checked = false; }
+        if (deleteBtn) { deleteBtn.disabled = true; }
+        if (deleteError) { deleteError.hidden = true; deleteError.textContent = ""; }
+        deleteBackdrop.hidden = false;
+      });
+    });
+    if (deleteBtn) deleteBtn.addEventListener("click", function () {
+      if (!pendingBackupId || !deleteAck || !deleteAck.checked || deleteBtn.disabled) return;
+      deleteBtn.disabled = true;
+      if (deleteError) deleteError.hidden = true;
+      api("DELETE", "/api/v1/backup/managed/" + encodeURIComponent(pendingBackupId) + "?confirm=true")
+        .then(function () {
+          toast(T["backup.delete_ok"], "success");
+          window.location.reload();
+        }).catch(function (ex) {
+          if (deleteError) {
+            deleteError.textContent = ex.message || T["js.unexpected"];
+            deleteError.hidden = false;
+          }
+          deleteBtn.disabled = !deleteAck.checked;
+        });
+    });
   }
 
   /* ---------- 页面：账户 ---------- */
@@ -960,6 +1034,33 @@
     if (!tokenForm) return;
 
     var tokenModal = $("#token-modal");
+    $all('[data-action="change-display-name"]').forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var modal = $("#display-name-backdrop");
+        var input = $("#display-name-new");
+        var err = $("#display-name-err");
+        if (err) err.hidden = true;
+        if (modal) modal.hidden = false;
+        if (input) { input.focus(); input.select(); }
+      });
+    });
+    var displayNameForm = $("#display-name-form");
+    if (displayNameForm) {
+      displayNameForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var err = $("#display-name-err");
+        if (err) err.hidden = true;
+        api("POST", "/api/v1/auth/display-name", {
+          display_name: $("#display-name-new").value.trim()
+        }).then(function () {
+          $("#display-name-backdrop").hidden = true;
+          toast(T["accounts.display_name_ok"] || "saved", "success");
+          setTimeout(function () { window.location.reload(); }, 450);
+        }).catch(function (ex) {
+          if (err) { err.textContent = ex.message || "error"; err.hidden = false; }
+        });
+      });
+    }
 
     tokenForm.addEventListener("submit", function (e) {
       e.preventDefault();
@@ -1011,9 +1112,27 @@
     var logoutOthers = $('[data-action="logout-others"]');
     if (logoutOthers) {
       logoutOthers.addEventListener("click", function () {
+        var modal = $("#logout-others-backdrop");
+        if (modal) modal.hidden = false;
+        var confirmBtn = $('[data-action="confirm-logout-others"]');
+        if (confirmBtn) setTimeout(function () { confirmBtn.focus(); }, 0);
+      });
+    }
+    var confirmLogoutOthers = $('[data-action="confirm-logout-others"]');
+    if (confirmLogoutOthers) {
+      confirmLogoutOthers.addEventListener("click", function () {
+        if (confirmLogoutOthers.disabled) return;
+        confirmLogoutOthers.disabled = true;
         api("POST", "/api/v1/auth/logout-others")
-          .then(function () { toast(T["js.sessions_offline"] || "done", "success"); window.location.reload(); })
-          .catch(function (ex) { toast(ex.message, "error"); });
+          .then(function () {
+            $("#logout-others-backdrop").hidden = true;
+            toast(T["js.sessions_offline"] || "done", "success");
+            window.location.reload();
+          })
+          .catch(function (ex) {
+            confirmLogoutOthers.disabled = false;
+            toast(ex.message, "error");
+          });
       });
     }
   }
@@ -1208,6 +1327,9 @@
       if (desc) {
         desc.textContent = (T["upgrade.done_desc"] || "已升级到 v{version}，点击下方按钮进入新系统。")
           .replace("{version}", target || "—");
+        if (data.backup_file && T["upgrade.backup_retained"]) {
+          desc.textContent += "\n" + T["upgrade.backup_retained"].replace("{name}", data.backup_file);
+        }
       }
     }
     function showFailed(message) {

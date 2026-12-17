@@ -1,12 +1,17 @@
-"""备份导出/导入测试：快照下载、校验门槛、往返一致性。"""
+"""备份管理与导入测试：持久快照、定时清理、确认保护和往返一致性。"""
 
 from __future__ import annotations
 
 import os
 import sqlite3
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
+from driveops import db
+from driveops.services import backup_manager
 from tests.conftest import (make_expense, make_expense_category, make_order,
                             make_platform, make_shift)
 
@@ -31,6 +36,27 @@ def test_export_requires_login(client):
     assert client.get("/api/v1/backup/export").status_code == 401
 
 
+def test_managed_backup_endpoints_require_login(client):
+    assert client.get("/api/v1/backup/managed").status_code == 401
+    assert client.post("/api/v1/backup/managed").status_code == 401
+
+
+def test_backup_verification_failure_does_not_publish_snapshot(monkeypatch, client, cfg):
+    conn = db.connect(cfg)
+
+    def reject_snapshot(_path):
+        raise sqlite3.DatabaseError("integrity check failed")
+
+    monkeypatch.setattr(backup_manager, "_verify_snapshot", reject_snapshot)
+    try:
+        with pytest.raises(sqlite3.DatabaseError):
+            backup_manager.create_backup(conn, cfg, kind="manual")
+    finally:
+        conn.close()
+    assert not list((cfg.data_dir / "backups").glob("*.db"))
+    assert not list((cfg.data_dir / "backups").glob("*.tmp"))
+
+
 def test_export_produces_valid_snapshot(client, authed):
     make_platform(client, authed, name="导出平台")
     content, filename = _export(client)
@@ -52,6 +78,83 @@ def test_export_produces_valid_snapshot(client, authed):
             conn.close()
     finally:
         Path(path).unlink(missing_ok=True)
+
+
+def test_managed_backup_create_list_delete_requires_confirmation(client, authed, cfg, db_conn):
+    created = client.post(
+        "/api/v1/backup/managed",
+        headers={"X-CSRF-Token": authed},
+    )
+    assert created.status_code == 200, created.text
+    item = created.json()["data"]
+    assert item["kind"] == "manual"
+    backup_path = cfg.data_dir / "backups" / item["id"]
+    assert backup_path.is_file()
+    snapshot = sqlite3.connect(backup_path)
+    try:
+        assert snapshot.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        snapshot.close()
+
+    listed = client.get("/api/v1/backup/managed", headers={"X-CSRF-Token": authed})
+    assert listed.status_code == 200
+    assert item["id"] in {row["id"] for row in listed.json()["data"]["items"]}
+    downloaded = client.get(
+        f"/api/v1/backup/managed/{item['id']}/download",
+        headers={"X-CSRF-Token": authed},
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content.startswith(b"SQLite format 3\x00")
+
+    missing_confirmation = client.delete(
+        f"/api/v1/backup/managed/{item['id']}",
+        headers={"X-CSRF-Token": authed},
+    )
+    assert missing_confirmation.status_code == 400
+    deleted = client.delete(
+        f"/api/v1/backup/managed/{item['id']}?confirm=true",
+        headers={"X-CSRF-Token": authed},
+    )
+    assert deleted.status_code == 200
+    assert not backup_path.exists()
+    assert db_conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'backup.delete'"
+    ).fetchone()[0] == 1
+
+
+def test_scheduled_backup_and_periodic_cleanup_are_deduplicated(client, cfg, db_conn):
+    now = datetime.now(timezone.utc)
+    conn = db.connect(cfg)
+    try:
+        db.set_setting(conn, backup_manager.SCHEDULE_ENABLED_KEY, "1")
+        db.set_setting(conn, backup_manager.SCHEDULE_INTERVAL_KEY, "24")
+        db.set_setting(conn, backup_manager.CLEANUP_ENABLED_KEY, "1")
+        db.set_setting(conn, backup_manager.CLEANUP_INTERVAL_KEY, "1")
+        db.set_setting(conn, backup_manager.CLEANUP_RETENTION_KEY, "2")
+        old = backup_manager.create_backup(conn, cfg, kind="manual")
+        old_path = cfg.data_dir / "backups" / old["id"]
+        old_time = (now - timedelta(days=5)).timestamp()
+        os.utime(old_path, (old_time, old_time))
+    finally:
+        conn.close()
+
+    result = backup_manager.run_scheduled_once(cfg, now=now)
+    assert result["backup"]["kind"] == "scheduled"
+    assert result["backup"]["id"].endswith(".db")
+    assert [item["id"] for item in result["deleted"]] == [old["id"]]
+    assert not old_path.exists()
+
+    repeated = backup_manager.run_scheduled_once(cfg, now=now)
+    assert repeated == {"backup": None, "deleted": [], "errors": []}
+    remaining = backup_manager.list_backups(cfg)
+    assert len(remaining) == 1
+    assert remaining[0]["kind"] == "scheduled"
+    assert db_conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'backup.cleanup'"
+    ).fetchone()[0] == 1
+    assert db_conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'backup.scheduled'"
+    ).fetchone()[0] == 1
 
 
 def test_import_requires_confirm(client, authed):
@@ -151,3 +254,6 @@ def test_backup_page_renders(client, authed):
     assert "下载备份文件" in page.text
     assert "开始导入" in page.text
     assert "覆盖当前全部数据" in page.text
+    assert "自动备份与清理" in page.text
+    assert "backup-delete-backdrop" in page.text
+    assert "backup-schedule-form" in page.text

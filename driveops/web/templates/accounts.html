@@ -16,6 +16,7 @@
   </div>
   <div class="quick-row">
     <button class="btn" data-action="change-username">{{ t('accounts.username_btn') }}</button>
+    <button class="btn" data-action="change-display-name">{{ t('accounts.display_name_btn') }}</button>
     <button class="btn" data-action="change-password">{{ t('accounts.password_btn') }}</button>
     <button class="btn" data-action="logout-others">{{ t('accounts.logout_others') }}</button>
   </div>
@@ -109,7 +110,7 @@
             {% if item.status == 'active' %}
             <button class="btn small" data-action="revoke-token" data-payload='{{ item | pretty }}'>{{ t('accounts.token_revoke') }}</button>
             {% endif %}
-            <button class="btn small danger ghost" data-action="delete-token" data-payload='{{ item | pretty }}'>{{ t('accounts.token_delete') }}</button>
+            <button class="btn small danger token-delete" data-action="delete-token" data-payload='{{ item | pretty }}'>{{ t('accounts.token_delete') }}</button>
           </td>
         </tr>
         {% endfor %}
@@ -120,6 +121,23 @@
   <div class="empty">{{ t('accounts.token_empty') }}</div>
   {% endif %}
 </section>
+
+<div class="modal-backdrop" id="display-name-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><span>{{ t('accounts.display_name_edit_title') }}</span>
+      <button type="button" class="icon-btn" data-close-modal aria-label="{{ t('common.close') }}">✕</button></div>
+    <p class="muted">{{ t('accounts.display_name_edit_hint') }}</p>
+    <form id="display-name-form" class="stack">
+      <label>{{ t('accounts.display_name_new_label') }}
+        <input type="text" id="display-name-new" value="{{ user.display_name or '' }}" maxlength="64"></label>
+      <div class="form-err" id="display-name-err" hidden></div>
+      <div class="form-actions">
+        <button type="button" class="btn ghost" data-close-modal>{{ t('common.cancel') }}</button>
+        <button type="submit" class="btn primary">{{ t('common.save') }}</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <div class="modal-backdrop" id="username-backdrop" hidden>
   <div class="modal" role="dialog" aria-modal="true">
@@ -135,6 +153,18 @@
         <button type="submit" class="btn primary">{{ t('common.save') }}</button>
       </div>
     </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="logout-others-backdrop" hidden>
+  <div class="modal logout-confirm-modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><span>{{ t('accounts.logout_confirm_title') }}</span>
+      <button type="button" class="icon-btn" data-close-modal aria-label="{{ t('common.close') }}">✕</button></div>
+    <p class="logout-confirm-copy">{{ t('accounts.logout_confirm_desc') }}</p>
+    <div class="form-actions">
+      <button type="button" class="btn ghost" data-close-modal>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn danger-fill" data-action="confirm-logout-others">{{ t('accounts.logout_confirm_btn') }}</button>
+    </div>
   </div>
 </div>
 

@@ -266,8 +266,22 @@ def test_ui_polish_regressions(client, authed):
     assert 'class="btn ghost" data-action="logout-others"' not in accounts.text
     assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", accounts.text)
 
+    platform = make_platform(client, authed)
+    make_shift(client, authed, "2026-01-20")
+    make_order(client, authed, "2026-01-20", platform["id"])
     home = client.get("/")
     assert home.status_code == 200
+    orders = client.get("/orders")
+    assert orders.status_code == 200
+    assert 'class="table orders-table"' in orders.text
+    assert 'class="today"' in orders.text and "年" in orders.text and "周" in orders.text
+    assert 'class="today"' in client.get("/accounts").text
+    css = client.get("/static/app.css").text
+    assert ".orders-table { min-width: 1260px; table-layout: fixed; }" in css
+    assert ".report-controls" in css and ".btn.token-delete" in css
+    monthly = client.get("/reports?tab=monthly")
+    assert 'class="report-controls"' in monthly.text
+    assert 'class="report-period"' in monthly.text
     # 平台字典仅保留侧栏入口，不再重复出现在工作台快捷入口
     assert home.text.count('href="/platforms"') == 1
 
@@ -293,12 +307,23 @@ def test_empty_filter_submissions_do_not_error(client, authed):
 
 
 def test_accounts_username_and_sessions_ui(client, authed):
+    created = client.post(
+        "/api/v1/tokens",
+        json={"name": "页面测试令牌"},
+        headers={"X-CSRF-Token": authed},
+    )
+    assert created.status_code == 200
     page = client.get("/accounts")
     assert page.status_code == 200
     assert 'data-action="change-username"' in page.text
     assert 'id="username-backdrop"' in page.text
     assert 'id="username-form"' in page.text
     assert "修改用户名" in page.text
+    assert 'data-action="change-display-name"' in page.text
+    assert 'id="display-name-form"' in page.text
+    assert 'id="logout-others-backdrop"' in page.text
+    assert 'data-action="confirm-logout-others"' in page.text
+    assert 'class="btn small danger token-delete"' in page.text
     assert "共 1 个活跃会话" in page.text
 
 

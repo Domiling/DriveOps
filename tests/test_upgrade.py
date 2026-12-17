@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import re
 import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
 import time
 import zipfile
 from pathlib import Path
@@ -12,10 +18,23 @@ from pathlib import Path
 import pytest
 
 from driveops import db
+from driveops.api import system as system_api
+from driveops.config import Config, load_values
 from driveops.services import upgrade, updates
 from driveops.version import __version__
 
 TARGET_VERSION = "99.0.0"
+
+
+def test_upgrade_backup_retention_is_configurable(monkeypatch, tmp_path):
+    config_file = tmp_path / "config.toml"
+    config_file.write_text("", encoding="utf-8")
+    monkeypatch.setenv("DRIVEOPS_UPGRADE_BACKUP_RETENTION", "5")
+    values, _ = load_values(config_file)
+    assert values["backup"]["upgrade_retention"] == 5
+    assert Config(data_dir=tmp_path / "data", upgrade_backup_retention=5).finalize()
+    with pytest.raises(ValueError):
+        Config(data_dir=tmp_path / "bad-data", upgrade_backup_retention=0).finalize()
 
 
 def _source_package() -> Path:
@@ -81,10 +100,12 @@ def _patch_runtime(monkeypatch, tmp_path: Path, program: Path):
     monkeypatch.setattr(upgrade, "_work_base", lambda: tmp_path / "upgrade-work")
     calls = {"spawn": 0}
 
-    def _spawn(cfg, root, task_id, work_dir):
+    def _spawn(cfg, root, task_id, work_dir, backup_db, backup_package, target_version):
         calls["spawn"] += 1
+        calls["backup_db"] = backup_db
         assert root == program
         assert task_id
+        assert target_version == TARGET_VERSION
 
     monkeypatch.setattr(upgrade, "_spawn_restarter", _spawn)
     monkeypatch.setattr(upgrade, "_terminate_process", lambda: None)
@@ -116,13 +137,25 @@ def test_upgrade_success_applies_package_and_reconcile_marks_done(monkeypatch, t
     assert final["status"] == "restarting"
     assert final["target_version"] == TARGET_VERSION
     assert final["progress"] == 95
+    assert final["backup_file"].startswith("pre-upgrade-")
     assert calls["spawn"] == 1
     assert '99.0.0' in (program / "driveops" / "version.py").read_text(encoding="utf-8")
-    # 新进程启动时结算任务并补写审计
+    assert calls["backup_db"].is_file()
+    assert calls["backup_db"].parent == cfg.data_dir / "upgrade_backups"
+    backup_conn = sqlite3.connect(calls["backup_db"])
+    try:
+        assert backup_conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        backup_conn.close()
+    # 只有新版本健康探针成功后才解除跨进程写锁并补写审计
     monkeypatch.setattr(upgrade, "__version__", TARGET_VERSION)
+    monkeypatch.setattr(system_api, "__version__", TARGET_VERSION)
+    health = client.get("/api/v1/system/health")
+    assert health.status_code == 200
+    assert health.json()["data"]["status"] == "ok"
+    assert health.json()["data"]["version"] == TARGET_VERSION
     conn = db.connect(cfg)
     try:
-        upgrade.reconcile_after_startup(conn, cfg)
         row = conn.execute(
             "SELECT action, entity_id, before_json, after_json FROM audit_log WHERE action='system.upgrade'"
         ).fetchone()
@@ -130,6 +163,7 @@ def test_upgrade_success_applies_package_and_reconcile_marks_done(monkeypatch, t
         conn.close()
     done = upgrade.get_task(cfg, state["id"])
     assert done["status"] == "succeeded"
+    assert not upgrade.is_upgrade_running(cfg)
     assert done["progress"] == 100
     assert done["stage"] == "done"
     assert row is not None
@@ -154,6 +188,35 @@ def test_upgrade_checksum_mismatch_fails_without_touching_program(monkeypatch, t
     assert (program / "driveops" / "version.py").read_text(encoding="utf-8") == original
 
 
+@pytest.mark.parametrize("failure_point", ["export", "integrity_check"])
+def test_upgrade_backup_failure_blocks_program_replacement(
+    monkeypatch, tmp_path, cfg, client, authed, failure_point
+):
+    program = _copy_program(tmp_path)
+    original = (program / "driveops" / "version.py").read_text(encoding="utf-8")
+    archive, digest = _make_release_zip(tmp_path)
+    release = _fake_release(archive, digest)
+    monkeypatch.setattr(updates, "fetch_latest_release", lambda url, **kw: release)
+    _download_via_file(monkeypatch, archive)
+    calls = _patch_runtime(monkeypatch, tmp_path, program)
+
+    def _fail(*_args, **_kwargs):
+        raise OSError(f"{failure_point} failed")
+
+    if failure_point == "export":
+        monkeypatch.setattr(upgrade.backup, "export_snapshot", _fail)
+    else:
+        monkeypatch.setattr(upgrade, "_verify_snapshot", _fail)
+    state = upgrade.start_upgrade(cfg, actor={"id": 1, "username": "admin_prog"})
+    final = _wait_task(cfg, state["id"])
+
+    assert final["status"] == "failed"
+    assert "备份数据库失败" in final["error"]
+    assert calls["spawn"] == 0
+    assert (program / "driveops" / "version.py").read_text(encoding="utf-8") == original
+    assert not list((cfg.data_dir / "upgrade_backups").glob("pre-upgrade-*.db"))
+
+
 def test_upgrade_apply_failure_rolls_back_program_files(monkeypatch, tmp_path, cfg, client, authed):
     program = _copy_program(tmp_path)
     original = (program / "driveops" / "version.py").read_text(encoding="utf-8")
@@ -173,6 +236,147 @@ def test_upgrade_apply_failure_rolls_back_program_files(monkeypatch, tmp_path, c
     assert final["status"] == "failed"
     assert "已自动回滚" in final["error"]
     assert (program / "driveops" / "version.py").read_text(encoding="utf-8") == original
+
+
+def test_restart_state_keeps_write_lock_across_process_restart(monkeypatch, cfg):
+    monkeypatch.setattr(upgrade, "_ACTIVE_TASK_ID", None)
+    state = upgrade._new_state(cfg, actor={"id": 1, "username": "admin"}, ip="")
+    state.update(status="restarting", stage="restarting", target_version=TARGET_VERSION)
+    upgrade._write_state(cfg, state)
+    assert upgrade.is_upgrade_running(cfg)
+
+    state.update(status="succeeded", stage="done")
+    upgrade._write_state(cfg, state)
+    assert not upgrade.is_upgrade_running(cfg)
+
+
+def test_upgrade_backup_retention_keeps_configured_latest_snapshot(cfg):
+    cfg.upgrade_backup_retention = 1
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(cfg.db_path)
+    conn.execute("CREATE TABLE sample(value TEXT)")
+    conn.execute("INSERT INTO sample(value) VALUES('snapshot')")
+    conn.commit()
+    try:
+        first = upgrade._create_upgrade_backup(cfg, conn, "a" * 24)
+        upgrade._prune_upgrade_backups(cfg, first)
+        second = upgrade._create_upgrade_backup(cfg, conn, "b" * 24)
+        upgrade._prune_upgrade_backups(cfg, second)
+    finally:
+        conn.close()
+    snapshots = list((cfg.data_dir / "upgrade_backups").glob("pre-upgrade-*.db"))
+    assert snapshots == [second]
+    saved = sqlite3.connect(second)
+    try:
+        assert saved.execute("SELECT value FROM sample").fetchone()[0] == "snapshot"
+        assert saved.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        saved.close()
+
+
+@pytest.mark.parametrize(
+    ("new_health_status", "expected_exit", "expected_version", "expected_value", "expected_task_status"),
+    [
+        ("degraded", 1, "1.0.0", "before", "failed"),
+        ("ok", 0, "99.0.0", "after-migration", "restarting"),
+    ],
+)
+def test_restart_helper_health_check_controls_rollback(
+    tmp_path, new_health_status, expected_exit, expected_version, expected_value, expected_task_status
+):
+    root = tmp_path / "program"
+    package = root / "driveops"
+    package.mkdir(parents=True)
+    backup_package = tmp_path / "package_backup" / "driveops"
+    backup_package.mkdir(parents=True)
+    server_code = (
+        "import json, os\n"
+        "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+        "from .version import __version__\n"
+        "class Handler(BaseHTTPRequestHandler):\n"
+        "    def do_GET(self):\n"
+        "        status = ("
+        + repr(new_health_status)
+        + " if __version__ == '99.0.0' else 'ok')\n"
+        "        body = json.dumps({'ok': True, 'data': {'status': status, 'version': __version__}})\n"
+        "        self.send_response(200)\n"
+        "        self.send_header('Content-Type', 'application/json')\n"
+        "        self.end_headers()\n"
+        "        self.wfile.write(body.encode())\n"
+        "    def log_message(self, *_args):\n"
+        "        pass\n"
+        "server = HTTPServer(('127.0.0.1', int(os.environ['DRIVEOPS_TEST_PORT'])), Handler)\n"
+        "server.handle_request()\n"
+    )
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "__main__.py").write_text(server_code, encoding="utf-8")
+    (package / "version.py").write_text('__version__ = "99.0.0"\n', encoding="utf-8")
+    for name in ("__init__.py", "__main__.py", "version.py"):
+        shutil.copy2(package / name, backup_package / name)
+    (backup_package / "version.py").write_text('__version__ = "1.0.0"\n', encoding="utf-8")
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    database_path = data_dir / "driveops.db"
+    backup_db = data_dir / "upgrade_backups" / "pre-upgrade-test.db"
+    backup_db.parent.mkdir()
+    conn = sqlite3.connect(database_path)
+    conn.execute("CREATE TABLE sample(value TEXT)")
+    conn.execute("INSERT INTO sample(value) VALUES('before')")
+    conn.commit()
+    backup_conn = sqlite3.connect(backup_db)
+    try:
+        conn.backup(backup_conn)
+    finally:
+        backup_conn.close()
+    conn.execute("UPDATE sample SET value = 'after-migration'")
+    conn.commit()
+    conn.close()
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    task_id = "b" * 24
+    state_path = tmp_path / f"{task_id}.json"
+    state_path.write_text(json.dumps({
+        "id": task_id, "status": "restarting", "stage": "restarting",
+        "current_version": "1.0.0", "target_version": "99.0.0",
+    }), encoding="utf-8")
+    helper = tmp_path / "restart_helper.py"
+    helper.write_text(upgrade.RESTARTER_SCRIPT, encoding="utf-8")
+    log_path = tmp_path / "restart.log"
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(root) + os.pathsep + env.get("PYTHONPATH", "")
+    env["DRIVEOPS_TEST_PORT"] = str(port)
+    result = subprocess.run(
+        [
+            sys.executable, str(helper), str(2**30 + os.getpid()), str(tmp_path),
+            str(package), str(backup_package), str(backup_db), str(database_path),
+            str(state_path), task_id, "99.0.0", "1.0.0", "127.0.0.1",
+            str(port), "5", "已回滚", "回滚失败：{detail}", "旧版启动失败", str(log_path),
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+    assert result.returncode == expected_exit
+    assert (package / "version.py").read_text(encoding="utf-8").strip() == (
+        f'__version__ = "{expected_version}"'
+    )
+    restored = sqlite3.connect(database_path)
+    try:
+        assert restored.execute("SELECT value FROM sample").fetchone()[0] == expected_value
+        assert restored.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        restored.close()
+    failed = json.loads(state_path.read_text(encoding="utf-8"))
+    assert failed["status"] == expected_task_status
+    if expected_task_status == "failed":
+        assert failed["error"] == "已回滚"
 
 
 def test_upgrade_rejects_bad_archive_paths_and_version_mismatch(tmp_path):
@@ -221,7 +425,7 @@ def test_upgrade_api_confirm_start_status_and_write_lock(monkeypatch, client, au
     assert status.json()["data"]["status"] == "succeeded"
 
     # 升级执行期间拒绝并发业务写请求
-    monkeypatch.setattr(upgrade, "is_upgrade_running", lambda: True)
+    monkeypatch.setattr(upgrade, "is_upgrade_running", lambda *_args: True)
     blocked = client.post("/api/v1/platforms", json={"name": "升级锁测试"}, headers={"X-CSRF-Token": authed})
     assert blocked.status_code == 409
     assert "升级" in blocked.json()["error"]
@@ -250,5 +454,6 @@ def test_upgrade_page_and_settings_ui_render(client, authed):
     assert "function initUpgradePage" in js
     assert '"/upgrade?task="' in js
     assert "upgrade-confirm-backdrop" in js
+    assert "upgrade.backup_retained" in js
 
 

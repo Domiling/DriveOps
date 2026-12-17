@@ -20,9 +20,9 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 def _asset_version() -> str:
-    """静态资源内容摘要：版本号不变时，改动 CSS/JS 也能让浏览器绕过旧缓存。"""
+    """静态资源内容摘要：资源变化时让浏览器绕过旧缓存。"""
     digest = hashlib.sha1()
-    for name in ("app.css", "app.js"):
+    for name in ("app.css", "app.js", "driveops-logo.png"):
         path = STATIC_DIR / name
         try:
             digest.update(path.read_bytes())
@@ -100,6 +100,14 @@ templates.env.filters.update(
 def render(request: Request, name: str, *, page_id: str, title: str, **ctx):
     """用共享上下文（i18n 目录、用户、导航状态）渲染页面。"""
     user = ctx.pop("user", None)
+    if user is not None and "today_text" not in ctx:
+        cfg = request.app.state.config
+        today = cfg.today_local()
+        ctx["today_text"] = i18n.t(
+            "topbar.today_format",
+            date=today.strftime("%Y年%m月%d日"),
+            weekday=i18n.t(f"topbar.weekday.{today.weekday()}"),
+        )
     context = {
         "request": request,
         "page_id": page_id,

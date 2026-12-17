@@ -3,7 +3,7 @@
 {% block layout %}
 <div class="app">
   <aside class="sidebar" id="sidebar">
-    <div class="brand"><span class="brand-mark">D</span><span class="brand-text"><span class="brand-name">{{ app_name }}</span><span class="brand-sub">{{ t('app.subtitle') }}</span></span></div>
+    <div class="brand"><img class="brand-mark" src="/static/driveops-logo.png?v={{ asset_version }}" alt=""><span class="brand-text"><span class="brand-name">{{ app_name }}</span><span class="brand-sub">{{ t('app.subtitle') }}</span></span></div>
     <nav class="nav">
       <a class="nav-item {{ 'active' if page_id == 'dashboard' }}" href="/">{{ t('nav.dashboard') }}</a>
       <a class="nav-item {{ 'active' if page_id == 'shifts' }}" href="/shifts">{{ t('nav.shifts') }}</a>

@@ -93,6 +93,32 @@ def test_put_warn_days_valid_and_out_of_range(client, authed):
     assert response.json()["data"]["card_expiry_warn_days"] == 30
 
 
+def test_backup_schedule_settings_validate_and_persist(client, authed):
+    response = _put(client, authed, {
+        "backup_schedule_enabled": True,
+        "backup_interval_hours": 12,
+        "backup_cleanup_enabled": True,
+        "backup_cleanup_interval_days": 3,
+        "backup_retention_days": 45,
+    })
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["backup_schedule_enabled"] is True
+    assert data["backup_interval_hours"] == 12
+    assert data["backup_cleanup_enabled"] is True
+    assert data["backup_cleanup_interval_days"] == 3
+    assert data["backup_retention_days"] == 45
+
+    invalid = _put(client, authed, {
+        "backup_schedule_enabled": False,
+        "backup_interval_hours": 721,
+    })
+    assert invalid.status_code == 400
+    unchanged = client.get("/api/v1/settings", headers={"X-CSRF-Token": authed}).json()["data"]
+    assert unchanged["backup_schedule_enabled"] is True
+    assert unchanged["backup_interval_hours"] == 12
+
+
 def test_put_partial_update_keeps_other_key(client, authed):
     assert _put(client, authed, {"timezone": "Asia/Shanghai"}).status_code == 200
     # 只更新提醒窗口，时区覆盖不应被清除

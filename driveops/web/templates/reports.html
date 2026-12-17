@@ -3,15 +3,14 @@
 {% block page_title %}{{ t('reports.title') }}{% endblock %}
 {% block content %}
 {% from "_charts.html" import hbar, vbar, linechart %}
-<div class="tabs">
-  <a class="tab {{ 'active' if tab == 'monthly' }}" href="/reports?tab=monthly&amp;month={{ month_value }}">{{ t('reports.tab_monthly') }}</a>
-  <a class="tab {{ 'active' if tab == 'yearly' }}" href="/reports?tab=yearly&amp;year={{ year_value }}">{{ t('reports.tab_yearly') }}</a>
-  <a class="tab {{ 'active' if tab == 'efficiency' }}" href="/reports?tab=efficiency&amp;year={{ year_value }}">{{ t('reports.tab_efficiency') }}</a>
-</div>
-
 {% if tab == 'monthly' %}
-<div class="toolbar">
-  <form class="filters" method="get" action="/reports">
+<div class="report-controls">
+  <div class="tabs report-tabs">
+    <a class="tab active" href="/reports?tab=monthly&amp;month={{ month_value }}">{{ t('reports.tab_monthly') }}</a>
+    <a class="tab" href="/reports?tab=yearly&amp;year={{ year_value }}">{{ t('reports.tab_yearly') }}</a>
+    <a class="tab" href="/reports?tab=efficiency&amp;year={{ year_value }}">{{ t('reports.tab_efficiency') }}</a>
+  </div>
+  <form class="report-period" method="get" action="/reports">
     <input type="hidden" name="tab" value="monthly">
     <label class="inline">{{ t('reports.month') }} <input class="input" type="month" name="month" value="{{ month_value }}" data-auto-submit></label>
   </form>
@@ -123,8 +122,13 @@
 </section>
 
 {% elif tab == 'yearly' %}
-<div class="toolbar">
-  <form class="filters" method="get" action="/reports">
+<div class="report-controls">
+  <div class="tabs report-tabs">
+    <a class="tab" href="/reports?tab=monthly&amp;month={{ month_value }}">{{ t('reports.tab_monthly') }}</a>
+    <a class="tab active" href="/reports?tab=yearly&amp;year={{ year_value }}">{{ t('reports.tab_yearly') }}</a>
+    <a class="tab" href="/reports?tab=efficiency&amp;year={{ year_value }}">{{ t('reports.tab_efficiency') }}</a>
+  </div>
+  <form class="report-period" method="get" action="/reports">
     <input type="hidden" name="tab" value="yearly">
     <label class="inline">{{ t('reports.year') }}
       <select class="select" name="year" data-auto-submit>
@@ -196,8 +200,13 @@
 </section>
 
 {% else %}
-<div class="toolbar">
-  <form class="filters" method="get" action="/reports">
+<div class="report-controls">
+  <div class="tabs report-tabs">
+    <a class="tab" href="/reports?tab=monthly&amp;month={{ month_value }}">{{ t('reports.tab_monthly') }}</a>
+    <a class="tab" href="/reports?tab=yearly&amp;year={{ year_value }}">{{ t('reports.tab_yearly') }}</a>
+    <a class="tab active" href="/reports?tab=efficiency&amp;year={{ year_value }}">{{ t('reports.tab_efficiency') }}</a>
+  </div>
+  <form class="report-period" method="get" action="/reports">
     <input type="hidden" name="tab" value="efficiency">
     <label class="inline">{{ t('reports.year') }}
       <select class="select" name="year" data-auto-submit>

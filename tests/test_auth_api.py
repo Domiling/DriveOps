@@ -219,6 +219,46 @@ def test_change_username_rejects_taken_username(client, authed, db_conn):
     assert client.get("/api/v1/auth/me").json()["data"]["username"] == ADMIN_USERNAME
 
 
+def test_change_display_name_updates_profile_and_audit(client, authed, db_conn):
+    denied = client.post("/api/v1/auth/display-name", json={"display_name": "新名称"})
+    assert denied.status_code == 403
+
+    changed = client.post(
+        "/api/v1/auth/display-name",
+        json={"display_name": "  常用名称  "},
+        headers={"X-CSRF-Token": authed},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["data"]["display_name"] == "常用名称"
+    assert client.get("/api/v1/auth/me").json()["data"]["display_name"] == "常用名称"
+
+    row = db_conn.execute(
+        "SELECT before_json, after_json FROM audit_log"
+        " WHERE action = 'auth.display_name_change'"
+    ).fetchone()
+    assert row is not None
+    assert json.loads(row["before_json"])["display_name"] == "管理员"
+    assert json.loads(row["after_json"])["display_name"] == "常用名称"
+
+    cleared = client.post(
+        "/api/v1/auth/display-name",
+        json={"display_name": ""},
+        headers={"X-CSRF-Token": authed},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["data"]["display_name"] == ""
+
+
+def test_change_display_name_rejects_long_value(client, authed):
+    response = client.post(
+        "/api/v1/auth/display-name",
+        json={"display_name": "名" * 65},
+        headers={"X-CSRF-Token": authed},
+    )
+    assert response.status_code == 400
+    assert "显示名称过长" in response.json()["error"]
+
+
 def test_accounts_page_limits_visible_sessions(client, csrf, authed):
     # 多次登录累积多个活跃会话，页面只展示当前会话 + 最近 4 个其他会话
     token = csrf

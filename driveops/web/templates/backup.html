@@ -21,5 +21,139 @@
     </div>
   </form>
 </section>
+
+<section class="panel">
+  <div class="panel-head">{{ t('backup.schedule_title') }}</div>
+  <p class="muted">{{ t('backup.schedule_desc') }}</p>
+  <form id="backup-schedule-form" class="stack backup-schedule">
+    <label class="check">
+      <input type="checkbox" id="backup-schedule-enabled"
+             {% if backup_settings.backup_schedule_enabled %}checked{% endif %}>
+      <span>{{ t('backup.schedule_enabled') }}</span>
+    </label>
+    <label>{{ t('backup.interval_label') }}
+      <input type="number" id="backup-interval-hours" min="1" max="720" step="1" required
+             value="{{ backup_settings.backup_interval_hours }}"></label>
+    <label class="check">
+      <input type="checkbox" id="backup-cleanup-enabled"
+             {% if backup_settings.backup_cleanup_enabled %}checked{% endif %}>
+      <span>{{ t('backup.cleanup_enabled') }}</span>
+    </label>
+    <div class="backup-cleanup-fields">
+      <label>{{ t('backup.cleanup_interval_label') }}
+        <input type="number" id="backup-cleanup-interval-days" min="1" max="3650" step="1" required
+               value="{{ backup_settings.backup_cleanup_interval_days }}"></label>
+      <label>{{ t('backup.retention_label') }}
+        <input type="number" id="backup-retention-days" min="1" max="3650" step="1" required
+               value="{{ backup_settings.backup_retention_days }}"></label>
+    </div>
+    {% if backup_settings.backup_last_scheduled_at %}
+    <p class="muted">{{ t('backup.schedule_last', value=backup_settings.backup_last_scheduled_at|localtime) }}</p>
+    {% else %}
+    <p class="muted">{{ t('backup.schedule_last', value=t('backup.never')) }}</p>
+    {% endif %}
+    {% if backup_settings.backup_last_cleanup_at %}
+    <p class="muted">{{ t('backup.cleanup_last', value=backup_settings.backup_last_cleanup_at|localtime) }}</p>
+    {% else %}
+    <p class="muted">{{ t('backup.cleanup_last', value=t('backup.never')) }}</p>
+    {% endif %}
+    {% if backup_settings.backup_schedule_last_error %}
+    <p class="form-err">{{ t('backup.schedule_error', detail=backup_settings.backup_schedule_last_error) }}</p>
+    {% endif %}
+    {% if backup_settings.backup_cleanup_last_error %}
+    <p class="form-err">{{ t('backup.cleanup_error', detail=backup_settings.backup_cleanup_last_error) }}</p>
+    {% endif %}
+    <p class="dup-warning">{{ t('backup.schedule_warning') }}</p>
+    <div class="form-actions">
+      <button type="submit" class="btn primary" id="backup-schedule-save">{{ t('common.save') }}</button>
+    </div>
+  </form>
+</section>
+</div>
+
+<section class="panel backup-manager-panel">
+  <div class="panel-head-row">
+    <div>
+      <div class="panel-head">{{ t('backup.manage_title') }}</div>
+      <p class="muted">{{ t('backup.manage_desc') }}</p>
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" class="btn primary" id="backup-create-btn">{{ t('backup.create_btn') }}</button>
+    </div>
+  </div>
+  <form method="get" class="filters backup-filters">
+    <label class="inline">{{ t('backup.kind') }}
+      <select name="kind">
+        <option value="all" {% if kind == 'all' %}selected{% endif %}>{{ t('common.all') }}</option>
+        <option value="manual" {% if kind == 'manual' %}selected{% endif %}>{{ t('backup.kind_manual') }}</option>
+        <option value="scheduled" {% if kind == 'scheduled' %}selected{% endif %}>{{ t('backup.kind_scheduled') }}</option>
+        <option value="upgrade" {% if kind == 'upgrade' %}selected{% endif %}>{{ t('backup.kind_upgrade') }}</option>
+      </select>
+    </label>
+    <label class="inline">{{ t('common.sort') }}
+      <select name="direction">
+        <option value="desc" {% if direction == 'desc' %}selected{% endif %}>{{ t('backup.newest_first') }}</option>
+        <option value="asc" {% if direction == 'asc' %}selected{% endif %}>{{ t('backup.oldest_first') }}</option>
+      </select>
+    </label>
+    <div class="toolbar-actions">
+      <button class="btn" type="submit">{{ t('common.filter') }}</button>
+    </div>
+  </form>
+  <div class="table-scroll">
+    <table class="table backup-table">
+      <thead><tr>
+        <th>{{ t('backup.file') }}</th>
+        <th>{{ t('backup.kind') }}</th>
+        <th>{{ t('backup.created_at') }}</th>
+        <th class="num">{{ t('backup.size') }}</th>
+        <th>{{ t('common.actions') }}</th>
+      </tr></thead>
+      <tbody>
+      {% for item in backups %}
+        <tr>
+          <td><code>{{ item.id }}</code></td>
+          <td>{{ t('backup.kind_' ~ item.kind) }}</td>
+          <td>{{ item.created_at|localtime }}</td>
+          <td class="num">{{ item.size_bytes }} {{ t('backup.bytes') }}</td>
+          <td class="row-actions">
+            <a class="btn ghost small" href="/api/v1/backup/managed/{{ item.id }}/download">{{ t('backup.download_btn') }}</a>
+            <button type="button" class="btn danger small" data-action="delete-backup"
+                    data-backup-id="{{ item.id }}">{{ t('backup.delete_btn') }}</button>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="empty">{{ t('backup.empty') }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pagination">
+    <span class="muted">{{ t('backup.total_count', n=total) }}</span>
+    <div>
+      {% if has_prev %}<a class="btn ghost" href="{{ url_for(offset=prev_offset) }}">{{ t('common.prev') }}</a>{% endif %}
+      {% if has_next %}<a class="btn ghost" href="{{ url_for(offset=next_offset) }}">{{ t('common.next') }}</a>{% endif %}
+    </div>
+  </div>
+</section>
+
+<div class="modal-backdrop" id="backup-delete-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="backup-delete-title">
+    <div class="modal-head">
+      <span id="backup-delete-title">{{ t('backup.delete_title') }}</span>
+      <button type="button" class="icon-btn" data-close-modal aria-label="{{ t('common.close') }}">✕</button>
+    </div>
+    <p class="muted" id="backup-delete-name"></p>
+    <p class="dup-warning">{{ t('backup.delete_warning') }}</p>
+    <label class="check">
+      <input type="checkbox" id="backup-delete-confirm">
+      <span>{{ t('backup.delete_ack') }}</span>
+    </label>
+    <div class="form-err" id="backup-delete-error" hidden></div>
+    <div class="form-actions">
+      <button type="button" class="btn" data-close-modal>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn danger" id="backup-delete-btn" disabled>{{ t('backup.delete_confirm_btn') }}</button>
+    </div>
+  </div>
 </div>
 {% endblock %}

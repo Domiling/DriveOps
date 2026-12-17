@@ -16,7 +16,7 @@ from .. import db, i18n
 from ..config import Config
 from ..errors import ApiError
 from ..services import auditlog, card_types as card_types_svc, discount_tiers as discount_tiers_svc
-from ..services import cards, dashboard, expenses, expense_categories, orders, platforms, reports, settings, shifts, tokens, trash, users
+from ..services import backup_manager, cards, dashboard, expenses, expense_categories, orders, platforms, reports, settings, shifts, tokens, trash, users
 from . import charts
 from .templates import render
 from ..api.deps import get_current_user, get_db
@@ -90,7 +90,6 @@ def dashboard_page(
                 data["trend"], cfg.currency_symbol, cfg.currency_decimals
             )
         },
-        today_text=today.strftime("%Y-%m-%d %a"),
     )
 
 
@@ -361,7 +360,6 @@ def reports_page(
         metric=metric_key,
         metric_options=charts.metric_options(tab),
         currency_symbol=cfg.currency_symbol,
-        today_text=today.strftime("%Y-%m-%d %a"),
     )
 
 
@@ -445,12 +443,31 @@ def audit_page(
 @router.get("/backup")
 def backup_page(
     request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
     user: dict | None = Depends(get_current_user),
+    kind: str = Query(default="all", pattern="^(all|manual|scheduled|upgrade)$"),
+    direction: str = Query(default="desc", pattern="^(asc|desc)$"),
+    limit: int = Query(default=PAGE_SIZE, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ):
     redirect = _require_login(user)
     if redirect:
         return redirect
-    return render(request, "backup.html", page_id="backup", title="backup.title", user=user)
+    cfg: Config = request.app.state.config
+    all_backups = backup_manager.list_backups(cfg)
+    filtered = [item for item in all_backups if kind == "all" or item["kind"] == kind]
+    if direction == "asc":
+        filtered.reverse()
+    return render(
+        request, "backup.html",
+        page_id="backup", title="backup.title", user=user,
+        backups=filtered[offset:offset + limit],
+        backup_settings=backup_manager.schedule_settings(conn),
+        kind=kind, direction=direction,
+        prev_offset=max(0, offset - limit), next_offset=offset + limit,
+        has_prev=offset > 0, has_next=offset + limit < len(filtered),
+        total=len(filtered), url_for=_make_url_builder(request),
+    )
 
 
 @router.get("/accounts")

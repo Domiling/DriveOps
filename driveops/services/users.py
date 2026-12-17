@@ -223,6 +223,41 @@ def change_username(
     return updated
 
 
+def change_display_name(
+    conn: sqlite3.Connection,
+    *,
+    user: dict,
+    new_display_name: object,
+    ip: str = "",
+) -> dict:
+    """修改当前用户的显示名称；允许留空并写入审计。"""
+    if not isinstance(new_display_name, str):
+        raise ApiError(400, i18n.t("err.display_name_too_long"))
+    display_name = new_display_name.strip()
+    if len(display_name) > USERNAME_MAX_DISPLAY:
+        raise ApiError(400, i18n.t("err.display_name_too_long"))
+    if display_name == (user.get("display_name") or ""):
+        return get_user(conn, user["id"]) or user
+    with db.tx(conn):
+        conn.execute(
+            "UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?",
+            (display_name, utc_now_iso(), user["id"]),
+        )
+    updated = get_user(conn, user["id"])
+    assert updated is not None
+    audit.record(
+        conn,
+        actor=updated,
+        action="auth.display_name_change",
+        entity_type="user",
+        entity_id=user["id"],
+        before={"display_name": user.get("display_name") or ""},
+        after={"display_name": display_name},
+        ip=ip,
+    )
+    return updated
+
+
 def change_password(
     conn: sqlite3.Connection,
     *,

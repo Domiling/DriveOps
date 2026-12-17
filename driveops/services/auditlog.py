@@ -22,6 +22,7 @@ ACTION_LABEL_KEYS: dict[str, str] = {
     "auth.logout_others": "audit.action.auth_logout_others",
     "auth.password_change": "audit.action.auth_password_change",
     "auth.username_change": "audit.action.auth_username_change",
+    "auth.display_name_change": "audit.action.auth_display_name_change",
     "platform.create": "audit.action.platform_create",
     "platform.update": "audit.action.platform_update",
     "platform.delete": "audit.action.platform_delete",
@@ -55,6 +56,11 @@ ACTION_LABEL_KEYS: dict[str, str] = {
     "token.delete": "audit.action.token_delete",
     "backup.export": "audit.action.backup_export",
     "backup.import": "audit.action.backup_import",
+    "backup.download": "audit.action.backup_download",
+    "backup.create": "audit.action.backup_create",
+    "backup.scheduled": "audit.action.backup_scheduled",
+    "backup.delete": "audit.action.backup_delete",
+    "backup.cleanup": "audit.action.backup_cleanup",
     "system.upgrade": "audit.action.system_upgrade",
 }
 

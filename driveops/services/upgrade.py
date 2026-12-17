@@ -2,12 +2,12 @@
 
 约束与安全设计：
 - 只替换程序目录下的 `driveops/` 包，不触碰数据目录中的业务数据库（仅用
-  SQLite online backup API 读取快照到临时工作区做迁移预检）；
+  SQLite online backup API 生成升级前快照并在副本上预演迁移）；
 - 升级包必须来自配置的更新源，且通过 SHA256 校验、归档路径白名单、
   目标版本一致性检查与迁移预检后才会写入程序文件；
 - 任意一步失败都会恢复替换前的程序文件副本，并把错误写回任务状态；
-- 任务状态写入系统临时目录下的独立工作区，进程重启后新版本启动时
-  reconcile 为成功状态并补写审计日志，供升级页面轮询。
+- 任务状态写入系统临时目录下的独立工作区；新版本通过本机健康检查后才
+  reconcile 为成功状态并补写审计日志，未通过则恢复旧程序与数据库快照。
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from . import backup, updates
 
 ARCHIVE_MAX_BYTES = 100 * 1024 * 1024
 EXTRACTED_MAX_BYTES = 200 * 1024 * 1024
+STARTUP_HEALTH_TIMEOUT = 60
 TASK_ID_RE = re.compile(r"^[0-9a-f]{24}$")
 HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 VERSION_RE = re.compile(r"""^__version__\s*=\s*["']([^"']+)["']""", re.MULTILINE)
@@ -46,19 +47,51 @@ _ACTIVE_TASK_ID: str | None = None
 
 RESTARTER_SCRIPT = """\
 import ctypes
+import json
 import os
+import shutil
+import sqlite3
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 parent = int(sys.argv[1])
 cwd = sys.argv[2]
+target_package = sys.argv[3]
+backup_package = sys.argv[4]
+backup_db = sys.argv[5]
+database_path = sys.argv[6]
+state_path = sys.argv[7]
+task_id = sys.argv[8]
+target_version = sys.argv[9]
+current_version = sys.argv[10]
+health_host = sys.argv[11]
+health_port = sys.argv[12]
+health_timeout = float(sys.argv[13])
+rollback_message = sys.argv[14]
+rollback_failed_message = sys.argv[15]
+old_start_failed_message = sys.argv[16]
+log_path = sys.argv[17]
+
+def log(message):
+    with open(log_path, "a", encoding="utf-8") as stream:
+        stream.write(message + "\\n")
+
 if os.name == "nt":
     SYNCHRONIZE = 0x00100000
     handle = ctypes.windll.kernel32.OpenProcess(SYNCHRONIZE, False, parent)
     if handle:
         ctypes.windll.kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
         ctypes.windll.kernel32.CloseHandle(handle)
+    else:
+        while True:
+            try:
+                os.kill(parent, 0)
+            except OSError:
+                break
+            time.sleep(0.2)
 else:
     while True:
         try:
@@ -66,8 +99,153 @@ else:
         except OSError:
             break
         time.sleep(0.2)
-os.chdir(cwd)
-raise SystemExit(subprocess.call([sys.executable, "-m", "driveops", "serve"]))
+
+def serve():
+    os.chdir(cwd)
+    with open(log_path, "ab") as output:
+        return subprocess.Popen(
+            [sys.executable, "-m", "driveops", "serve"],
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            close_fds=True,
+        )
+
+def healthy(process, expected_version):
+    host = "[" + health_host + "]" if ":" in health_host else health_host
+    url = "http://" + host + ":" + health_port + "/api/v1/system/health"
+    deadline = time.monotonic() + health_timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            return False
+        try:
+            with urllib.request.urlopen(url, timeout=2) as response:
+                body = json.loads(response.read().decode("utf-8"))
+            data = body.get("data") or {}
+            if (body.get("ok") is True and data.get("status") == "ok"
+                    and data.get("version") == expected_version):
+                return True
+        except (OSError, ValueError, TypeError, AttributeError, urllib.error.URLError):
+            pass
+        time.sleep(0.5)
+    return False
+
+def stop(process):
+    if process is None or process.poll() is not None:
+        return
+    try:
+        process.terminate()
+        process.wait(timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            process.kill()
+            process.wait(timeout=10)
+        except OSError:
+            pass
+
+def restore_package():
+    if not os.path.isdir(backup_package):
+        raise RuntimeError("program package backup is missing")
+    if os.path.exists(target_package):
+        for root, dirs, files in os.walk(target_package, topdown=False):
+            for name in files:
+                if name.endswith((".pyc", ".pyo")):
+                    continue
+                os.unlink(os.path.join(root, name))
+            for name in dirs:
+                if name == "__pycache__":
+                    continue
+                path = os.path.join(root, name)
+                try:
+                    os.rmdir(path)
+                except OSError:
+                    pass
+    shutil.copytree(backup_package, target_package, dirs_exist_ok=True)
+
+def restore_database():
+    source = sqlite3.connect(backup_db)
+    target = sqlite3.connect(database_path)
+    try:
+        source.backup(target)
+        result = target.execute("PRAGMA integrity_check").fetchone()[0]
+        if result != "ok":
+            raise RuntimeError("restored database integrity check failed")
+        target.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        target.close()
+        source.close()
+
+def write_failure(message):
+    with open(state_path, "r", encoding="utf-8") as stream:
+        state = json.load(stream)
+    state.update(status="failed", stage="failed", error=message)
+    state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    temporary = state_path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as stream:
+        json.dump(state, stream, ensure_ascii=False, indent=2)
+    os.replace(temporary, state_path)
+
+def state_is_succeeded():
+    try:
+        with open(state_path, "r", encoding="utf-8") as stream:
+            state = json.load(stream)
+        return (state.get("status") == "succeeded"
+                and state.get("target_version") == target_version)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+try:
+    new_process = serve()
+except Exception as error:
+    new_process = None
+    log("Could not start new version: " + str(error))
+if new_process is not None and healthy(new_process, target_version):
+    log("New version passed the local health check.")
+    raise SystemExit(0)
+
+# 健康端点可能已完成结算，但本机 HTTP 响应在传输中丢失；此时不能回滚
+# 已解除写锁的数据库，否则会覆盖健康检查后产生的业务写入。
+if state_is_succeeded():
+    log("Health check was finalized by the new version; skipping rollback.")
+    raise SystemExit(0)
+
+stop(new_process)
+try:
+    restore_package()
+    restore_database()
+except Exception as error:
+    try:
+        write_failure(rollback_failed_message.replace("{detail}", str(error)))
+    except Exception:
+        pass
+    log("Automatic rollback failed: " + str(error))
+    raise SystemExit(1)
+
+try:
+    write_failure(rollback_message)
+except Exception as error:
+    log("Could not save rollback task state: " + str(error))
+
+try:
+    old_process = serve()
+except Exception as error:
+    try:
+        write_failure(old_start_failed_message)
+    except Exception:
+        pass
+    log("Could not start previous version: " + str(error))
+    raise SystemExit(1)
+if healthy(old_process, current_version):
+    log("Previous version and pre-upgrade database were restored.")
+    raise SystemExit(1)
+stop(old_process)
+try:
+    write_failure(old_start_failed_message)
+except Exception:
+    pass
+log("Previous version did not pass the local health check after rollback.")
+raise SystemExit(1)
 """
 
 
@@ -163,14 +341,30 @@ def public_state(state: dict | None) -> dict | None:
         "current_version": state.get("current_version"),
         "target_version": state.get("target_version"),
         "error": state.get("error"),
+        "backup_file": state.get("backup_file"),
         "created_at": state.get("created_at"),
         "updated_at": state.get("updated_at"),
     }
 
 
-def is_upgrade_running() -> bool:
+def is_upgrade_running(cfg=None) -> bool:
+    """判断当前进程或跨重启状态中是否仍有升级任务。"""
     with _STATE_LOCK:
-        return _ACTIVE_TASK_ID is not None
+        if _ACTIVE_TASK_ID is not None:
+            return True
+        if cfg is None:
+            return False
+        try:
+            for path in state_dir(cfg).glob("*.json"):
+                try:
+                    state = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(state, dict) and state.get("status") == "restarting":
+                    return True
+        except OSError:
+            return True
+        return False
 
 
 def get_task(cfg, task_id: str) -> dict | None:
@@ -340,6 +534,55 @@ def _validate_staged(staged_root: Path, backup_db: Path, work_dir: Path) -> None
         raise UpgradeError(i18n.t("err.upgrade_validate_failed", detail=tail[-300:]))
 
 
+def _upgrade_backup_directory(cfg) -> Path:
+    """升级前数据库快照存放于数据目录内，避免系统临时目录清理掉回滚材料。"""
+    return Path(cfg.data_dir) / "upgrade_backups"
+
+
+def _verify_snapshot(path: Path) -> None:
+    conn = sqlite3.connect(str(path))
+    try:
+        result = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        if result != "ok":
+            raise sqlite3.DatabaseError(result)
+    finally:
+        conn.close()
+
+
+def _create_upgrade_backup(cfg, conn: sqlite3.Connection, task_id: str) -> Path:
+    """生成并校验持久化升级快照；成功前不清理任何旧快照。"""
+    directory = _upgrade_backup_directory(cfg)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stamp = utc_now_iso().replace("-", "").replace(":", "").replace("T", "-").replace("Z", "")
+    target = directory / f"pre-upgrade-{stamp}-{task_id}.db"
+    temporary = target.with_suffix(".db.tmp")
+    try:
+        fd = os.open(str(temporary), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+        backup.export_snapshot(conn, str(temporary))
+        _verify_snapshot(temporary)
+        os.replace(temporary, target)
+        try:
+            target.chmod(0o600)
+        except OSError:
+            pass
+        return target
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _prune_upgrade_backups(cfg, keep: Path) -> None:
+    """按配置保留最近的升级快照，始终保留本次回滚所需快照。"""
+    directory = _upgrade_backup_directory(cfg)
+    snapshots = sorted(directory.glob("pre-upgrade-*.db"), key=lambda path: path.name, reverse=True)
+    ordered = [keep] + [path for path in snapshots if path != keep]
+    for path in ordered[cfg.upgrade_backup_retention:]:
+        path.unlink()
+
+
 def _ignored_package_path(rel: Path) -> bool:
     return "__pycache__" in rel.parts or rel.suffix in (".pyc", ".pyo")
 
@@ -394,8 +637,25 @@ def _restore_tree(backup_package: Path, target_package: Path) -> None:
     shutil.copytree(backup_package, target_package, dirs_exist_ok=True)
 
 
-def _spawn_restarter(cfg, root: Path, task_id: str, work_dir: Path) -> None:
-    """启动独立重启助手：等待当前进程退出后再运行新版本服务。"""
+def _health_host(cfg) -> str:
+    host = (cfg.host or "").strip().strip("[]")
+    if host == "::":
+        return "::1"
+    if host in ("", "0.0.0.0", "*"):
+        return "127.0.0.1"
+    return host
+
+
+def _spawn_restarter(
+    cfg,
+    root: Path,
+    task_id: str,
+    work_dir: Path,
+    backup_db: Path,
+    backup_package: Path,
+    target_version: str,
+) -> None:
+    """等待旧进程退出，启动新版本并执行本机健康检查与必要的自动回滚。"""
     helper = work_dir / "restart_helper.py"
     helper.write_text(RESTARTER_SCRIPT, encoding="utf-8")
     log_path = work_dir / "restart.log"
@@ -418,7 +678,18 @@ def _spawn_restarter(cfg, root: Path, task_id: str, work_dir: Path) -> None:
         kwargs["start_new_session"] = True
     try:
         subprocess.Popen(
-            [sys.executable, str(helper), str(os.getpid()), os.getcwd()],
+            [
+                sys.executable, str(helper),
+                str(os.getpid()), os.getcwd(),
+                str(root / "driveops"), str(backup_package),
+                str(backup_db), str(cfg.db_path), str(_state_path(cfg, task_id)),
+                task_id, target_version, __version__, _health_host(cfg),
+                str(cfg.port), str(STARTUP_HEALTH_TIMEOUT),
+                i18n.t("err.upgrade_auto_rollback"),
+                i18n.t("err.upgrade_auto_rollback_failed"),
+                i18n.t("err.upgrade_previous_start_failed"),
+                str(log_path),
+            ],
             **kwargs,
         )
     finally:
@@ -488,16 +759,17 @@ def _run_task(cfg, task_id: str, root: Path, work_dir: Path) -> None:
         _update_state(cfg, task_id, progress=58)
 
         _update_state(cfg, task_id, stage="backing_up", progress=62)
-        backup_db = work_dir / "backup.db"
         try:
             conn = db.connect(cfg)
             try:
-                backup.export_snapshot(conn, str(backup_db))
+                backup_db = _create_upgrade_backup(cfg, conn, task_id)
             finally:
                 conn.close()
         except Exception as exc:  # noqa: BLE001
             fail("err.upgrade_backup_failed", detail=str(exc) or exc.__class__.__name__)
         _validate_staged(staged_root, backup_db, work_dir)
+        _prune_upgrade_backups(cfg, backup_db)
+        _update_state(cfg, task_id, backup_file=backup_db.name)
         _update_state(cfg, task_id, progress=70)
 
         target_package = root / "driveops"
@@ -523,7 +795,7 @@ def _run_task(cfg, task_id: str, root: Path, work_dir: Path) -> None:
 
         _update_state(cfg, task_id, stage="restarting", status="restarting", progress=95)
         try:
-            _spawn_restarter(cfg, root, task_id, work_dir)
+            _spawn_restarter(cfg, root, task_id, work_dir, backup_db, backup_package, latest)
         except Exception as exc:  # noqa: BLE001
             fail("err.upgrade_apply_failed", detail=str(exc) or exc.__class__.__name__)
         _terminate_process()
@@ -567,7 +839,7 @@ def _run_task(cfg, task_id: str, root: Path, work_dir: Path) -> None:
 
 
 def reconcile_after_startup(conn: sqlite3.Connection, cfg) -> None:
-    """新进程启动时结算上次重启中的升级任务，并补写审计日志。"""
+    """健康探针确认目标版本已就绪后结算升级任务并补写审计日志。"""
     directory = state_dir(cfg)
     for path in sorted(directory.glob("*.json")):
         try:
@@ -603,10 +875,5 @@ def reconcile_after_startup(conn: sqlite3.Connection, cfg) -> None:
                     state["audit_recorded"] = True
                     state["updated_at"] = utc_now_iso()
                     _write_state(cfg, state)
-            else:
-                state.update(status="failed", stage="failed",
-                             error=i18n.t("err.upgrade_restart_failed"),
-                             updated_at=utc_now_iso())
-                _write_state(cfg, state)
         except OSError:
             continue

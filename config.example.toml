@@ -4,7 +4,8 @@
 #   DRIVEOPS_HOST, DRIVEOPS_PORT, DRIVEOPS_DATA_DIR, DRIVEOPS_SECRET_KEY,
 #   DRIVEOPS_SESSION_HOURS, DRIVEOPS_COOKIE_SECURE, DRIVEOPS_TIMEZONE,
 #   DRIVEOPS_CURRENCY_CODE, DRIVEOPS_CURRENCY_SYMBOL, DRIVEOPS_CURRENCY_DECIMALS,
-#   DRIVEOPS_LOG_LEVEL, DRIVEOPS_DOCS_ENABLED, DRIVEOPS_UPDATE_URL
+#   DRIVEOPS_LOG_LEVEL, DRIVEOPS_DOCS_ENABLED, DRIVEOPS_UPDATE_URL,
+#   DRIVEOPS_UPGRADE_BACKUP_RETENTION
 # Nothing here is required: the app runs on built-in defaults without a config file.
 
 [server]
@@ -39,3 +40,7 @@ docs_enabled = true
 # Release feed for the "check for updates" button (GitHub Releases API).
 # Leave empty to disable update checks entirely.
 update_url = "https://api.github.com/repos/Domiling/DriveOps/releases/latest"
+
+[backup]
+# 在线升级前自动备份数据库；保留最近的升级前快照数量。
+upgrade_retention = 3

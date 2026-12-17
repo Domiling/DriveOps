@@ -42,6 +42,7 @@ ENV_MAP: dict[str, tuple[str, str, Any]] = {
     "LOG_LEVEL": ("app", "log_level", str),
     "DOCS_ENABLED": ("app", "docs_enabled", bool),
     "UPDATE_URL": ("app", "update_url", str),
+    "UPGRADE_BACKUP_RETENTION": ("backup", "upgrade_retention", int),
 }
 
 DEFAULTS: dict[str, dict[str, Any]] = {
@@ -57,6 +58,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "docs_enabled": True,
         "update_url": DEFAULT_UPDATE_URL,
     },
+    "backup": {"upgrade_retention": 3},
 }
 
 ALLOWED_KEYS: dict[str, set[str]] = {section: set(section_defaults) for section, section_defaults in DEFAULTS.items()}
@@ -160,6 +162,7 @@ class Config:
     log_level: str = "info"
     docs_enabled: bool = True
     update_url: str = DEFAULT_UPDATE_URL
+    upgrade_backup_retention: int = 3
     config_file: str | None = None
     # 运行时设置覆盖（来自设置页 / 数据库），None 表示未覆盖。
     runtime_timezone: str | None = None
@@ -180,6 +183,7 @@ class Config:
             log_level=str(values["app"]["log_level"]).lower(),
             docs_enabled=bool(values["app"]["docs_enabled"]),
             update_url=str(values["app"]["update_url"]),
+            upgrade_backup_retention=int(values["backup"]["upgrade_retention"]),
             config_file=config_file,
         )
         return cfg.finalize()
@@ -194,6 +198,10 @@ class Config:
             raise ValueError(f"cookie_secure must be one of {sorted(VALID_COOKIE_SECURE)}, got: {self.cookie_secure!r}")
         if not (0 <= self.currency_decimals <= 4):
             raise ValueError(f"currency_decimals must be 0-4, got: {self.currency_decimals}")
+        if not (1 <= self.upgrade_backup_retention <= 100):
+            raise ValueError(
+                f"upgrade_backup_retention must be 1-100, got: {self.upgrade_backup_retention}"
+            )
         if self.log_level not in VALID_LOG_LEVELS:
             raise ValueError(f"log_level must be one of {sorted(VALID_LOG_LEVELS)}, got: {self.log_level!r}")
         self.data_dir = Path(os.path.expanduser(str(self.data_dir)))

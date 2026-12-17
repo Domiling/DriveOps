@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfoNotFoundError
 from .. import audit, db, i18n
 from ..config import Config, resolve_timezone
 from ..errors import ApiError
+from . import backup_manager
 from . import dashboard
 
 logger = logging.getLogger("driveops")
@@ -65,6 +66,7 @@ def current(conn: sqlite3.Connection, cfg: Config) -> dict:
         "zone": cfg.zone_name,
         "now": cfg.now_local().strftime("%Y-%m-%d %H:%M:%S"),
         "card_expiry_warn_days": dashboard.card_warn_days(conn),
+        **backup_manager.schedule_settings(conn),
     }
 
 
@@ -78,6 +80,27 @@ def update(
 ) -> dict:
     """应用设置修改。fields 只包含调用方显式提供的键（None = 恢复默认）。"""
     before = current(conn, cfg)
+
+    for field in ("backup_schedule_enabled", "backup_cleanup_enabled"):
+        if field in fields and fields[field] is not None and not isinstance(fields[field], bool):
+            raise ApiError(400, i18n.t("err.backup_setting_invalid"))
+    backup_ranges = {
+        "backup_interval_hours": (1, 720, "err.backup_interval_range"),
+        "backup_cleanup_interval_days": (1, 3650, "err.backup_cleanup_interval_range"),
+        "backup_retention_days": (1, 3650, "err.backup_retention_range"),
+    }
+    for field, (minimum, maximum, error_key) in backup_ranges.items():
+        value = fields.get(field)
+        if field in fields and value is not None and (
+            not isinstance(value, int) or isinstance(value, bool) or not minimum <= value <= maximum
+        ):
+            raise ApiError(400, i18n.t(error_key, minimum=minimum, maximum=maximum))
+    if "card_expiry_warn_days" in fields:
+        value = fields["card_expiry_warn_days"]
+        if value is not None and (
+            not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= WARN_DAYS_MAX
+        ):
+            raise ApiError(400, i18n.t("err.warn_days_range"))
 
     if "timezone" in fields:
         value = fields["timezone"]
@@ -94,10 +117,38 @@ def update(
         value = fields["card_expiry_warn_days"]
         if value is None:
             db.delete_setting(conn, WARN_DAYS_KEY)
-        elif isinstance(value, int) and 0 <= value <= WARN_DAYS_MAX:
+        elif isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= WARN_DAYS_MAX:
             db.set_setting(conn, WARN_DAYS_KEY, str(value))
         else:
             raise ApiError(400, i18n.t("err.warn_days_range"))
+
+    with db.tx(conn):
+        backup_bool_fields = {
+            "backup_schedule_enabled": backup_manager.SCHEDULE_ENABLED_KEY,
+            "backup_cleanup_enabled": backup_manager.CLEANUP_ENABLED_KEY,
+        }
+        for field, key in backup_bool_fields.items():
+            if field not in fields:
+                continue
+            value = fields[field]
+            if value is None:
+                db.delete_setting(conn, key)
+            else:
+                db.set_setting(conn, key, "1" if value else "0")
+
+        backup_int_fields = {
+            "backup_interval_hours": backup_manager.SCHEDULE_INTERVAL_KEY,
+            "backup_cleanup_interval_days": backup_manager.CLEANUP_INTERVAL_KEY,
+            "backup_retention_days": backup_manager.CLEANUP_RETENTION_KEY,
+        }
+        for field, key in backup_int_fields.items():
+            if field not in fields:
+                continue
+            value = fields[field]
+            if value is None:
+                db.delete_setting(conn, key)
+            else:
+                db.set_setting(conn, key, str(value))
 
     with db.tx(conn):
         after = current(conn, cfg)

@@ -5,7 +5,7 @@
 {{ theme_toggle("auth-theme-toggle") }}
 <div class="auth-wrap">
   <div class="auth-card">
-    <div class="auth-brand"><span class="brand-mark">D</span> {{ app_name }}</div>
+    <div class="auth-brand"><img class="brand-mark" src="/static/driveops-logo.png?v={{ asset_version }}" alt=""> {{ app_name }}</div>
     <h1>{% block auth_title %}{% endblock %}</h1>
     {% block auth_desc %}{% endblock %}
     {% block auth_form %}{% endblock %}
