@@ -68,7 +68,11 @@ def dashboard_page(
         request, "dashboard.html",
         page_id="dashboard", title="dash.title", user=user,
         data=data,
-        chart_data={"trend": charts.trend_chart(data["trend"], cfg.currency_symbol)},
+        chart_data={
+            "trend": charts.trend_chart(
+                data["trend"], cfg.currency_symbol, cfg.currency_decimals
+            )
+        },
         today_text=today.strftime("%Y-%m-%d %a"),
     )
 
@@ -314,9 +318,13 @@ def reports_page(
     # 各页签图表视图模型；指标参数非法或缺省时回退默认指标。
     metric_key = charts.resolve_metric(tab, metric)
     if tab == "monthly":
-        chart_data = charts.monthly_charts(data, cfg.currency_symbol)
+        chart_data = charts.monthly_charts(data, cfg.currency_symbol, cfg.currency_decimals)
     elif tab == "yearly":
-        chart_data = {"yearly": charts.yearly_chart(data, metric_key, cfg.currency_symbol)}
+        chart_data = {
+            "yearly": charts.yearly_chart(
+                data, metric_key, cfg.currency_symbol, cfg.currency_decimals
+            )
+        }
     else:
         chart_data = {"efficiency": charts.efficiency_chart(data, metric_key)}
 

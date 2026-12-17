@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from decimal import Decimal
 
 from tests.conftest import (make_card, make_expense, make_expense_category, make_order,
@@ -375,3 +376,163 @@ def test_dashboard_renders_compact_trend_chart(client, cfg, authed):
     assert f"{today.strftime('%Y-%m')}：{cfg.currency_symbol}-198.00" in text
     # 紧凑高度 130（非报表页的 220）
     assert 'viewBox="0 0 600 130"' in text
+
+
+def test_charts_accept_thousands_separators_and_negative_values():
+    assert charts._decimal("2,400.00") == Decimal("2400.00")
+    assert charts._decimal("-1,234.50") == Decimal("-1234.50")
+
+    chart = charts.horizontal_bars(
+        [_item("平台A", "2,400.00", "¥2,400.00"), _item("平台B", "1,200.00", "¥1,200.00")],
+        caption="大额",
+        aria_label="大额",
+    )
+    assert chart is not None
+    assert [r["bar_w"] for r in chart["rows"]] == ["300", "150"]
+
+    vertical = charts.vertical_bars(
+        [
+            {"label": "01", "value": "2,400.00", "title": "2026-01：¥2,400.00"},
+            {"label": "02", "value": "-1,234.50", "title": "2026-02：¥-1,234.50"},
+        ],
+        caption="大额",
+        aria_label="大额",
+    )
+    assert vertical is not None
+    assert vertical["rows"][0]["negative"] is False
+    assert vertical["rows"][1]["negative"] is True
+
+
+def test_adapters_separate_numeric_values_from_comma_display():
+    monthly = charts.monthly_charts(
+        {
+            "by_platform": [
+                {"platform_name": "平台A", "received": "2,400.00", "received_minor": 240000},
+                {"platform_name": "平台B", "received": "1,200.00", "received_minor": 120000},
+            ],
+            "by_category": [
+                {"category_name": "油费", "amount": "1,200.00", "amount_minor": 120000},
+            ],
+        },
+        "¥",
+    )
+    assert [r["display"] for r in monthly["platform"]["rows"]] == ["¥2,400.00", "¥1,200.00"]
+    assert [r["bar_w"] for r in monthly["platform"]["rows"]] == ["300", "150"]
+    assert monthly["category"]["rows"][0]["bar_w"] == "300"
+    assert monthly["category"]["rows"][0]["display"] == "¥1,200.00"
+    assert monthly["category"]["rows"][0]["title"] == "油费：¥1,200.00"
+
+    # 仅有带千分位字符串（旧数据形状）时也必须可用
+    legacy = charts.monthly_charts(
+        {
+            "by_platform": [{"platform_name": "平台A", "received": "2,400.00"}],
+            "by_category": [{"category_name": "油费", "amount": "1,200.00"}],
+        },
+        "¥",
+    )
+    assert legacy["platform"]["rows"][0]["bar_w"] == "300"
+    assert legacy["category"]["rows"][0]["bar_w"] == "300"
+
+    series = [
+        {"month": "2025-11", "net": "2,400.00", "net_minor": 240000},
+        {"month": "2025-12", "net": "-1,234.50", "net_minor": -123450},
+        {"month": "2026-01", "net": "1,200.00", "net_minor": 120000},
+    ]
+    trend = charts.trend_chart(series, "¥")
+    assert trend is not None
+    assert trend["points"][1]["title"] == "2025-12：¥-1,234.50"
+    assert trend["points"][0]["title"] == "2025-11：¥2,400.00"
+    legacy_trend = charts.trend_chart(
+        [{"month": "2025-12", "net": "-1,234.50"}, {"month": "2026-01", "net": "2,400.00"}], "¥"
+    )
+    assert legacy_trend is not None
+    assert legacy_trend["points"][0]["title"] == "2025-12：¥-1,234.50"
+
+    months = [
+        {"month": f"2026-{i:02d}", "net": "0.00", "net_minor": 0, "flow": "0.00"}
+        for i in range(1, 13)
+    ]
+    months[0]["net"] = "1,200.00"
+    months[0]["net_minor"] = 120000
+    months[1]["net"] = "-1,234.50"
+    months[1]["net_minor"] = -123450
+    yearly = charts.yearly_chart({"months": months}, "net", "¥")
+    assert yearly is not None
+    assert yearly["rows"][0]["negative"] is False
+    assert yearly["rows"][1]["negative"] is True
+    assert yearly["rows"][1]["title"] == "2026-02：¥-1,234.50"
+    legacy_yearly = charts.yearly_chart(
+        {"months": [
+            {"month": "2026-01", "net": "1,200.00"},
+            {"month": "2026-02", "net": "-1,234.50"},
+        ]},
+        "net",
+        "¥",
+    )
+    assert legacy_yearly is not None
+    assert legacy_yearly["rows"][1]["negative"] is True
+    assert legacy_yearly["rows"][1]["title"] == "2026-02：¥-1,234.50"
+
+
+def test_dashboard_and_reports_render_with_large_and_negative_amounts(client, cfg, authed):
+    platform_a = make_platform(client, authed, name="大额平台A")
+    platform_b = make_platform(client, authed, name="大额平台B")
+    today = cfg.today_local()
+    sym = cfg.currency_symbol
+
+    # 本月：到账 4,750.43 + 2,400.00，支出 2,100.00，卡成本 1,500.00 -> 净入 3,550.43
+    make_shift(client, authed, today.isoformat(), start="20:00", end="02:00")
+    make_order(client, authed, today.isoformat(), platform_a["id"],
+               accepted_time="21:00", amount="4750.43", received_amount="4750.43")
+    make_order(client, authed, today.isoformat(), platform_b["id"],
+               accepted_time="22:00", amount="2400.00", received_amount="2400.00")
+    cat = make_expense_category(client, authed, name="大额油费")
+    make_expense(client, authed, cat["id"], today.isoformat(), amount="2100.00")
+    make_card(client, authed, platform_a["id"], today.isoformat(), today.isoformat(),
+              cost="1500.00")
+
+    # 上个月：净入 -1,234.50（工作台趋势第二点）
+    prev_last = today.replace(day=1) - timedelta(days=1)
+    make_shift(client, authed, prev_last.isoformat(), start="20:00", end="02:00")
+    make_order(client, authed, prev_last.isoformat(), platform_a["id"],
+               accepted_time="21:00", amount="765.50", received_amount="765.50")
+    make_expense(client, authed, cat["id"], prev_last.isoformat(), amount="2000.00")
+
+    # 同年另一月：净入 -1,234.50（年度图表负值）
+    other_month = 1 if today.month != 1 else 2
+    other_date = date(today.year, other_month, 10)
+    make_shift(client, authed, other_date.isoformat(), start="20:00", end="02:00")
+    make_order(client, authed, other_date.isoformat(), platform_a["id"],
+               accepted_time="21:00", amount="765.50", received_amount="765.50")
+    make_expense(client, authed, cat["id"], other_date.isoformat(), amount="2000.00")
+
+    dashboard = client.get("/")
+    assert dashboard.status_code == 200
+    dtext = dashboard.text
+    assert 'class="chart-svg"' in dtext
+    assert f"{sym}3,550.43" in dtext
+    assert f"{prev_last.strftime('%Y-%m')}：{sym}-1,234.50" in dtext
+
+    monthly = client.get(f"/reports?tab=monthly&month={today.strftime('%Y-%m')}")
+    assert monthly.status_code == 200
+    mtext = monthly.text
+    assert 'class="chart-svg"' in mtext
+    assert f"{sym}4,750.43" in mtext
+    assert f"{sym}2,100.00" in mtext
+
+    yearly = client.get(f"/reports?tab=yearly&year={today.year}")
+    assert yearly.status_code == 200
+    ytext = yearly.text
+    assert 'class="chart-svg"' in ytext
+    assert 'class="chart-bar neg"' in ytext
+    assert f"{today.year:04d}-{other_month:02d}：{sym}-1,234.50" in ytext
+    assert f"{today.year:04d}-{today.month:02d}：{sym}3,550.43" in ytext
+    for metric in ("net", "received", "flow", "expenses", "card_cost"):
+        page = client.get(f"/reports?tab=yearly&year={today.year}&metric={metric}")
+        assert page.status_code == 200, metric
+        assert 'class="chart-svg"' in page.text, metric
+
+    efficiency = client.get(f"/reports?tab=efficiency&year={today.year}")
+    assert efficiency.status_code == 200
+    assert 'class="chart-svg"' in efficiency.text
+    assert 'class="chart-line"' in efficiency.text

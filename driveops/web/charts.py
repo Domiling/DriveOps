@@ -87,7 +87,27 @@ def truncate_label(label: str, max_units: int = _MAX_LABEL_UNITS) -> str:
 
 
 def _decimal(value: object) -> Decimal:
-    return value if isinstance(value, Decimal) else Decimal(str(value))
+    """把数值或格式化金额字符串转换为 Decimal。
+
+    兼容 ``format_minor`` 生成的千分位字符串（如 ``"2,750.43"``、
+    ``"-1,234.50"``）；图表几何计算优先使用服务层提供的整数最小单位，
+    此处的去逗号只作为对字符串输入的防御。
+    """
+    if isinstance(value, Decimal):
+        return value
+    if isinstance(value, bool):
+        raise TypeError("boolean is not a chart value")
+    if isinstance(value, int):
+        return Decimal(value)
+    return Decimal(str(value).strip().replace(",", ""))
+
+
+def _value_decimal(item: dict, raw_key: str, minor_key: str, decimals: int) -> Decimal:
+    """优先从整数最小单位读取图表数值，缺失时回退解析格式化字符串。"""
+    minor = item.get(minor_key)
+    if minor is not None:
+        return Decimal(int(minor)).scaleb(-decimals)
+    return _decimal(item[raw_key])
 
 
 def horizontal_bars(items: list[dict], *, caption: str, aria_label: str) -> dict | None:
@@ -301,14 +321,14 @@ def metric_options(tab: str) -> list[tuple[str, str]]:
     return [(key, i18n.t(label_key)) for key, label_key in metric_specs(tab)]
 
 
-def monthly_charts(data: dict, currency_symbol: str) -> dict:
+def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
     """月度结算页的图表视图模型：按平台到账、支出按分类金额。"""
     platform_items = []
     for row in data.get("by_platform", []):
         display = f"{currency_symbol}{row['received']}"
         platform_items.append({
             "label": row["platform_name"],
-            "value": row["received"],
+            "value": _value_decimal(row, "received", "received_minor", decimals),
             "display": display,
             "title": i18n.t("reports.chart_row_title", label=row["platform_name"], value=display),
         })
@@ -319,7 +339,7 @@ def monthly_charts(data: dict, currency_symbol: str) -> dict:
         display = f"{currency_symbol}{row['amount']}"
         category_items.append({
             "label": label,
-            "value": row["amount"],
+            "value": _value_decimal(row, "amount", "amount_minor", decimals),
             "display": display,
             "title": i18n.t("reports.chart_row_title", label=label, value=display),
         })
@@ -336,7 +356,7 @@ def monthly_charts(data: dict, currency_symbol: str) -> dict:
     }
 
 
-def yearly_chart(data: dict, metric: str, currency_symbol: str) -> dict | None:
+def yearly_chart(data: dict, metric: str, currency_symbol: str, decimals: int = 2) -> dict | None:
     """年度汇总页的月度柱状图视图模型（支持指标切换）。"""
     label_key = dict(YEARLY_METRICS).get(metric, YEARLY_METRICS[0][1])
     metric_label = i18n.t(label_key)
@@ -346,10 +366,16 @@ def yearly_chart(data: dict, metric: str, currency_symbol: str) -> dict | None:
         raw = row.get(metric)
         if raw is None:
             raw = "0"
+        minor = row.get(f"{metric}_minor")
+        value = (
+            Decimal(int(minor)).scaleb(-decimals)
+            if minor is not None else _decimal(raw)
+        )
         display = f"{currency_symbol}{raw}"
         items.append({
             "label": month[-2:],
-            "value": raw,
+            "value": value,
+            "display": display,
             "title": i18n.t("reports.chart_row_title", label=month, value=display),
         })
     caption = i18n.t("reports.chart_yearly_caption", metric=metric_label)
@@ -366,7 +392,8 @@ def efficiency_chart(data: dict, metric: str) -> dict | None:
         raw = row.get(metric)
         items.append({
             "label": month[-2:],
-            "value": raw,
+            "value": None if raw is None else _decimal(raw),
+            "display": raw,
             "title": (
                 i18n.t("reports.chart_row_title", label=month, value=raw)
                 if raw is not None else None
@@ -376,14 +403,15 @@ def efficiency_chart(data: dict, metric: str) -> dict | None:
     return line_chart(items, caption=caption, aria_label=caption)
 
 
-def trend_chart(series: list[dict], currency_symbol: str) -> dict | None:
+def trend_chart(series: list[dict], currency_symbol: str, decimals: int = 2) -> dict | None:
     """工作台迷你趋势图：最近 N 个自然月净入折线（紧凑尺寸）。"""
     items: list[dict] = []
     for row in series:
         display = f"{currency_symbol}{row['net']}"
         items.append({
             "label": row["month"][-2:],
-            "value": row["net"],
+            "value": _value_decimal(row, "net", "net_minor", decimals),
+            "display": display,
             "title": i18n.t("reports.chart_row_title", label=row["month"], value=display),
         })
     if not items:

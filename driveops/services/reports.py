@@ -126,6 +126,7 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
     card_cost_minor = _card_cost(conn, date_from, date_to)
     decimals = cfg.currency_decimals
 
+    net_minor = orders["received_minor"] - expense_minor - card_cost_minor
     summary = {
         "month": month,
         "shift_count": shift_count,
@@ -135,9 +136,15 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
         "received": format_minor(orders["received_minor"], decimals),
         "expenses": format_minor(expense_minor, decimals),
         "card_cost": format_minor(card_cost_minor, decimals),
-        "net": format_minor(orders["received_minor"] - expense_minor - card_cost_minor, decimals),
+        "net": format_minor(net_minor, decimals),
+        "flow_minor": orders["flow_minor"],
+        "received_minor": orders["received_minor"],
+        "expenses_minor": expense_minor,
+        "card_cost_minor": card_cost_minor,
+        "net_minor": net_minor,
         "unsettled_count": orders["unsettled_count"],
         "unsettled_flow": format_minor(orders["unsettled_flow_minor"], decimals),
+        "unsettled_flow_minor": orders["unsettled_flow_minor"],
         "hourly": _hourly(orders["received_minor"], minutes, decimals),
     }
 
@@ -164,6 +171,10 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
             "received": format_minor(r["received_minor"], decimals),
             "rebate": format_minor(r["rebate_minor"], decimals),
             "platform_fee": format_minor(r["platform_fee_minor"], decimals),
+            "flow_minor": r["flow_minor"],
+            "received_minor": r["received_minor"],
+            "rebate_minor": r["rebate_minor"],
+            "platform_fee_minor": r["platform_fee_minor"],
             "unsettled_count": r["unsettled_count"] or 0,
         }
         for r in platform_rows
@@ -185,6 +196,7 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
             "category_name": r["category_name"],
             "expense_count": r["expense_count"],
             "amount": format_minor(r["amount_minor"], decimals),
+            "amount_minor": r["amount_minor"],
         }
         for r in category_rows
     ]
@@ -260,8 +272,10 @@ def yearly(conn: sqlite3.Connection, cfg, year: object) -> dict:
     decimals = cfg.currency_decimals
 
     raw = _year_month_rows(conn, year)
-    months = [
-        {
+    months = []
+    for r in raw:
+        net_minor = r["received_minor"] - r["expense_minor"] - r["card_cost_minor"]
+        months.append({
             "month": r["month"],
             "shift_count": r["shift_count"],
             "order_count": r["order_count"],
@@ -270,11 +284,14 @@ def yearly(conn: sqlite3.Connection, cfg, year: object) -> dict:
             "received": format_minor(r["received_minor"], decimals),
             "expenses": format_minor(r["expense_minor"], decimals),
             "card_cost": format_minor(r["card_cost_minor"], decimals),
-            "net": format_minor(r["received_minor"] - r["expense_minor"] - r["card_cost_minor"], decimals),
+            "net": format_minor(net_minor, decimals),
+            "flow_minor": r["flow_minor"],
+            "received_minor": r["received_minor"],
+            "expenses_minor": r["expense_minor"],
+            "card_cost_minor": r["card_cost_minor"],
+            "net_minor": net_minor,
             "hourly": _hourly(r["received_minor"], r["minutes"], decimals),
-        }
-        for r in raw
-    ]
+        })
 
     t = _sum_rows(raw)
     totals = {
@@ -286,6 +303,11 @@ def yearly(conn: sqlite3.Connection, cfg, year: object) -> dict:
         "expenses": format_minor(t["expense_minor"], decimals),
         "card_cost": format_minor(t["card_cost_minor"], decimals),
         "net": format_minor(t["net_minor"], decimals),
+        "flow_minor": t["flow_minor"],
+        "received_minor": t["received_minor"],
+        "expenses_minor": t["expense_minor"],
+        "card_cost_minor": t["card_cost_minor"],
+        "net_minor": t["net_minor"],
         "hourly": _hourly(t["received_minor"], t["minutes"], decimals),
     }
     return {"year": str(year), "months": months, "totals": totals}
@@ -381,6 +403,7 @@ def recent_net_series(conn: sqlite3.Connection, cfg, months: int) -> list[dict]:
         series.append({
             "month": f"{year:04d}-{mon:02d}",
             "net": format_minor(net_minor, decimals),
+            "net_minor": net_minor,
         })
     return series
 

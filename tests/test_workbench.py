@@ -163,6 +163,19 @@ def test_workbench_trend_series_and_cross_year(client, cfg, authed):
     assert all(row["net"] == "0.00" for row in data["trend"][:-2])
 
 
+def test_workbench_trend_large_amount_keeps_minor_and_display(client, cfg, authed):
+    platform = make_platform(client, authed)
+    today = cfg.today_local()
+    make_shift(client, authed, today.isoformat())
+    make_order(client, authed, today.isoformat(), platform["id"],
+               received_amount="2750.43")
+
+    data = workbench(db.connect(cfg), cfg)
+    last = data["trend"][-1]
+    assert last["net"] == "2,750.43"
+    assert last["net_minor"] == 275043
+
+
 def test_workbench_on_empty_database(client, cfg, authed):
     data = workbench(db.connect(cfg), cfg)
     assert data["month_orders"] == 0
