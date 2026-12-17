@@ -39,30 +39,6 @@
 </section>
 {% endif %}
 
-<section class="panel">
-  <div class="panel-head">{{ t('reports.calendar_title') }}</div>
-  <div class="table-scroll">
-    <table class="table calendar-table">
-      <thead><tr>{% for i in range(7) %}<th>{{ t('topbar.weekday.' ~ i) }}</th>{% endfor %}</tr></thead>
-      <tbody>
-        {% for week in calendar_rows %}
-        <tr>
-          {% for cell in week %}
-          <td class="{{ '' if cell.in_month else 'cal-out' }}{{ ' cal-idle' if cell.in_month and not cell.order_count }}">
-            <div class="cal-day">{{ cell.day }}</div>
-            {% if cell.order_count %}
-            <div class="num cal-received">{{ currency_symbol }}{{ cell.received }}</div>
-            <div class="cal-meta">{{ t('reports.calendar_day_orders', n=cell.order_count) }} · {{ cell.minutes | hours }}h</div>
-            {% endif %}
-          </td>
-          {% endfor %}
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
-
 <div class="dash-grid">
   <section class="panel">
     <div class="panel-head">{{ t('reports.by_platform') }}</div>

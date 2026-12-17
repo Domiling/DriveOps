@@ -324,10 +324,8 @@ ZH: dict[str, str] = {
     "reports.received_per_order": "单均到账",
     "reports.totals": "合计",
     "reports.no_data": "该期间暂无数据",
-    # 月报增强（0.6.0）：较上月对比、逐日出车月历、按时段分布、班次时薪
+    # 月报增强（0.6.0）：较上月对比、按时段分布、班次时薪
     "reports.compare_title": "较上月（{month}）",
-    "reports.calendar_title": "逐日出车",
-    "reports.calendar_day_orders": "{n} 单",
     "reports.hours_title": "按时段分布",
     "reports.deduction": "扣费",
     "reports.deduction_note": "扣费 = 已结清流水 − 到账（已结清流水 = 流水 − 未结清流水）；未结清订单不计入扣费。",
