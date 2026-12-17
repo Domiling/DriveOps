@@ -2,7 +2,7 @@
 
 DriveOps 是一套可自部署的代驾经营管理系统，用于记录班次、订单、支出与免佣卡，并提供经营报表、备份、账号和系统维护功能。平台名称、费率、卡类型、折扣档、货币和时区均可配置，不绑定特定平台或经营规则。
 
-- **技术栈**：Python 3.11+、FastAPI、Uvicorn、SQLite、Jinja2 与原生 JavaScript。
+- **技术栈**：Python 3.11 或更高版本、FastAPI、Uvicorn、SQLite、Jinja2 与原生 JavaScript。
 - **部署方式**：Linux/macOS、Windows 或 Docker；默认仅监听本机地址。
 - **界面**：服务端渲染；无需前端构建链、CDN 或第三方前端框架。
 - **版本信息**：以 `driveops/version.py`、`CHANGELOG.md` 和 `/api/v1/system/version` 为准。
