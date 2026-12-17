@@ -5,11 +5,12 @@
 {{ theme_toggle("auth-theme-toggle") }}
 <div class="auth-wrap">
   <div class="auth-card">
-    <div class="auth-brand"><img class="brand-mark" src="/static/driveops-logo.png?v={{ asset_version }}" alt=""> {{ app_name }}</div>
+    <div class="auth-brand"><img class="brand-mark" src="/static/driveops-logo.png?v={{ asset_version }}" alt="{{ app_name }}"></div>
     <h1>{% block auth_title %}{% endblock %}</h1>
+    {# 错误提示放在表单上方：出现在用户视线起点，而不是登录按钮下方 #}
+    <div class="form-err auth-err" id="auth-err" hidden></div>
     {% block auth_desc %}{% endblock %}
     {% block auth_form %}{% endblock %}
-    <div class="form-err" id="auth-err" hidden></div>
   </div>
 </div>
 {% endblock %}

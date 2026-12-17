@@ -236,6 +236,10 @@ class Config:
     def now_local(self) -> datetime:
         return datetime.now(self._tz)
 
+    def to_local(self, value: datetime) -> datetime:
+        """把任意带时区时间转换为当前生效时区；None 时区（"local"）回落系统本地。"""
+        return value.astimezone(self._tz)
+
     def today_local(self) -> date:
         return self.now_local().date()
 

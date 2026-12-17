@@ -77,7 +77,7 @@
             <button class="btn small" data-action="settle-order" data-payload='{{ item | pretty }}'>{{ t('orders.settle') }}</button>
             {% endif %}
             <button class="btn small" data-open-drawer="order-drawer" data-mode="edit" data-payload='{{ item | pretty }}'>{{ t('common.edit') }}</button>
-            <button class="btn small danger ghost" data-action="delete-order" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
+            <button class="btn small danger danger-soft" data-action="delete-order" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
           </td>
         </tr>
         {% endfor %}
@@ -140,7 +140,7 @@
       <label class="check"><input type="checkbox" id="order-dup-confirm"> {{ t('orders.dup_confirm') }}</label>
     </div>
     <div class="form-actions">
-      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn" data-close-drawer>{{ t('common.cancel') }}</button>
       <button type="submit" class="btn primary">{{ t('common.save') }}</button>
     </div>
   </form>

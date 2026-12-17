@@ -24,6 +24,8 @@ class SettingsIn(BaseModel):
     card_expiry_warn_days: int | None = None
     backup_schedule_enabled: bool | None = None
     backup_interval_hours: int | None = None
+    backup_schedule_mode: str | None = None
+    backup_daily_time: str | None = None
     backup_cleanup_enabled: bool | None = None
     backup_cleanup_interval_days: int | None = None
     backup_retention_days: int | None = None

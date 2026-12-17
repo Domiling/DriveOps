@@ -49,7 +49,7 @@
           <td class="clip" title="{{ item.note }}">{{ item.note or '—' }}</td>
           <td class="row-actions">
             <button class="btn small" data-open-drawer="expense-drawer" data-mode="edit" data-payload='{{ item | pretty }}'>{{ t('common.edit') }}</button>
-            <button class="btn small danger ghost" data-action="delete-expense" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
+            <button class="btn small danger danger-soft" data-action="delete-expense" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
           </td>
         </tr>
         {% endfor %}
@@ -93,8 +93,8 @@
           <td class="clip" title="{{ cat.remark }}">{{ cat.remark or '—' }}</td>
           <td class="row-actions">
             <button class="btn small" data-open-drawer="category-drawer" data-mode="edit" data-payload='{{ cat | pretty }}'>{{ t('common.edit') }}</button>
-            <button class="btn small ghost" data-action="toggle-expense-category" data-payload='{{ cat | pretty }}'>{{ t('common.toggle_disable') if cat.enabled else t('common.toggle_enable') }}</button>
-            <button class="btn small danger ghost" data-action="delete-expense-category" data-payload='{{ cat | pretty }}'>{{ t('common.delete') }}</button>
+            <button class="btn small" data-action="toggle-expense-category" data-payload='{{ cat | pretty }}'>{{ t('common.toggle_disable') if cat.enabled else t('common.toggle_enable') }}</button>
+            <button class="btn small danger danger-soft" data-action="delete-expense-category" data-payload='{{ cat | pretty }}'>{{ t('common.delete') }}</button>
           </td>
         </tr>
         {% endfor %}
@@ -123,7 +123,7 @@
     <label>{{ t('expenses.note_label') }}
       <textarea id="expense-note" rows="2" maxlength="200"></textarea></label>
     <div class="form-actions">
-      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn" data-close-drawer>{{ t('common.cancel') }}</button>
       <button type="submit" class="btn primary">{{ t('common.save') }}</button>
     </div>
   </form>
@@ -142,7 +142,7 @@
       <textarea id="expense-category-remark" rows="2" maxlength="200"></textarea></label>
     <label class="check"><input type="checkbox" id="expense-category-enabled" checked> {{ t('expenses.category_enable_label') }}</label>
     <div class="form-actions">
-      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn" data-close-drawer>{{ t('common.cancel') }}</button>
       <button type="submit" class="btn primary">{{ t('common.save') }}</button>
     </div>
   </form>

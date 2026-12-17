@@ -152,6 +152,35 @@ def test_scheduled_backup_and_periodic_cleanup_are_deduplicated(client, cfg, db_
     assert db_conn.execute(
         "SELECT COUNT(*) FROM audit_log WHERE action = 'backup.cleanup'"
     ).fetchone()[0] == 1
+
+
+def test_daily_scheduled_backup_runs_once_per_target_time(client, cfg, db_conn):
+    """每天定时模式：设定时刻过后执行一次，时刻未到或已执行则跳过（按配置时区）。"""
+    cfg.apply_runtime_timezone("UTC")
+    conn = db.connect(cfg)
+    try:
+        db.set_setting(conn, backup_manager.SCHEDULE_ENABLED_KEY, "1")
+        db.set_setting(conn, backup_manager.SCHEDULE_MODE_KEY, "daily")
+        db.set_setting(conn, backup_manager.SCHEDULE_DAILY_TIME_KEY, "23:50")
+        # 昨天 23:55 已执行过：今天 23:50 到点前不重复，到点后执行一次
+        db.set_setting(conn, backup_manager.SCHEDULE_LAST_ATTEMPT_KEY, "2026-05-31T23:55:00Z")
+    finally:
+        conn.close()
+
+    morning = datetime(2026, 6, 1, 8, 0, tzinfo=timezone.utc)
+    assert backup_manager.run_scheduled_once(cfg, now=morning) == {
+        "backup": None, "deleted": [], "errors": []
+    }
+
+    evening = datetime(2026, 6, 1, 23, 55, tzinfo=timezone.utc)
+    result = backup_manager.run_scheduled_once(cfg, now=evening)
+    assert result["backup"]["kind"] == "scheduled"
+    assert backup_manager.run_scheduled_once(cfg, now=evening) == {
+        "backup": None, "deleted": [], "errors": []
+    }
+    assert db_conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'backup.scheduled'"
+    ).fetchone()[0] == 1
     assert db_conn.execute(
         "SELECT COUNT(*) FROM audit_log WHERE action = 'backup.scheduled'"
     ).fetchone()[0] == 1

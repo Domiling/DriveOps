@@ -62,7 +62,7 @@
           <td class="clip" title="{{ item.note }}">{{ item.note or '—' }}</td>
           <td class="row-actions">
             <button class="btn small" data-open-drawer="card-drawer" data-mode="edit" data-payload='{{ item | pretty }}'>{{ t('common.edit') }}</button>
-            <button class="btn small danger ghost" data-action="delete-card" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
+            <button class="btn small danger danger-soft" data-action="delete-card" data-payload='{{ item | pretty }}'>{{ t('common.delete') }}</button>
           </td>
         </tr>
         {% endfor %}
@@ -106,8 +106,8 @@
           <td class="clip" title="{{ ct.remark }}">{{ ct.remark or '—' }}</td>
           <td class="row-actions">
             <button class="btn small" data-open-drawer="card-type-drawer" data-mode="edit" data-payload='{{ ct | pretty }}'>{{ t('common.edit') }}</button>
-            <button class="btn small ghost" data-action="toggle-card-type" data-payload='{{ ct | pretty }}'>{{ t('common.toggle_disable') if ct.enabled else t('common.toggle_enable') }}</button>
-            <button class="btn small danger ghost" data-action="delete-card-type" data-payload='{{ ct | pretty }}'>{{ t('common.delete') }}</button>
+            <button class="btn small" data-action="toggle-card-type" data-payload='{{ ct | pretty }}'>{{ t('common.toggle_disable') if ct.enabled else t('common.toggle_enable') }}</button>
+            <button class="btn small danger danger-soft" data-action="delete-card-type" data-payload='{{ ct | pretty }}'>{{ t('common.delete') }}</button>
           </td>
         </tr>
         {% endfor %}
@@ -143,8 +143,8 @@
           <td class="clip" title="{{ dt.remark }}">{{ dt.remark or '—' }}</td>
           <td class="row-actions">
             <button class="btn small" data-open-drawer="tier-drawer" data-mode="edit" data-payload='{{ dt | pretty }}'>{{ t('common.edit') }}</button>
-            <button class="btn small ghost" data-action="toggle-discount-tier" data-payload='{{ dt | pretty }}'>{{ t('common.toggle_disable') if dt.enabled else t('common.toggle_enable') }}</button>
-            <button class="btn small danger ghost" data-action="delete-discount-tier" data-payload='{{ dt | pretty }}'>{{ t('common.delete') }}</button>
+            <button class="btn small" data-action="toggle-discount-tier" data-payload='{{ dt | pretty }}'>{{ t('common.toggle_disable') if dt.enabled else t('common.toggle_enable') }}</button>
+            <button class="btn small danger danger-soft" data-action="delete-discount-tier" data-payload='{{ dt | pretty }}'>{{ t('common.delete') }}</button>
           </td>
         </tr>
         {% endfor %}
@@ -194,7 +194,7 @@
         <div>{{ t('cards.benefit_payback') }} <strong id="card-benefit-payback" class="num"></strong></div>
       </div>
     </div>    <div class="form-actions">
-      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn" data-close-drawer>{{ t('common.cancel') }}</button>
       <button type="submit" class="btn primary">{{ t('common.save') }}</button>
     </div>
   </form>
@@ -213,7 +213,7 @@
       <textarea id="card-type-remark" rows="2" maxlength="200"></textarea></label>
     <label class="check"><input type="checkbox" id="card-type-enabled" checked> {{ t('cards.type_enable_label') }}</label>
     <div class="form-actions">
-      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn" data-close-drawer>{{ t('common.cancel') }}</button>
       <button type="submit" class="btn primary">{{ t('common.save') }}</button>
     </div>
   </form>
@@ -234,7 +234,7 @@
       <textarea id="card-tier-remark" rows="2" maxlength="200"></textarea></label>
     <label class="check"><input type="checkbox" id="card-tier-enabled" checked> {{ t('cards.tier_enable_label') }}</label>
     <div class="form-actions">
-      <button type="button" class="btn ghost" data-close-drawer>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn" data-close-drawer>{{ t('common.cancel') }}</button>
       <button type="submit" class="btn primary">{{ t('common.save') }}</button>
     </div>
   </form>

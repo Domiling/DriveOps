@@ -45,6 +45,8 @@ def test_check_finds_new_version(monkeypatch, tmp_path):
     assert data["latest"] == "99.0.0"
     assert data["current"] == __version__
     assert data["release_url"].startswith("https://")
+    # 源码 git 部署标记随检查返回，用于升级确认弹窗提示（实测反馈 #6）
+    assert isinstance(data["source_deployed"], bool)
 
 
 def test_check_up_to_date(monkeypatch, tmp_path):

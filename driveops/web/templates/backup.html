@@ -2,7 +2,8 @@
 {% block page_id %}backup{% endblock %}
 {% block page_title %}{{ t('backup.title') }}{% endblock %}
 {% block content %}
-<div class="split-grid">
+<div class="backup-grid">
+<div class="backup-side">
 <section class="panel">
   <div class="panel-head">{{ t('backup.export_title') }}</div>
   <p class="muted">{{ t('backup.export_desc') }}</p>
@@ -17,10 +18,11 @@
       <input type="file" id="backup-import-file" accept=".db,application/octet-stream" required></label>
     <label class="check"><input type="checkbox" id="backup-import-confirm"><span>{{ t('backup.import_confirm') }}</span></label>
     <div class="form-actions">
-      <button type="submit" class="btn danger" id="backup-import-btn" disabled>{{ t('backup.import_btn') }}</button>
+      <button type="submit" class="btn danger danger-soft" id="backup-import-btn" disabled>{{ t('backup.import_btn') }}</button>
     </div>
   </form>
 </section>
+</div>
 
 <section class="panel">
   <div class="panel-head">{{ t('backup.schedule_title') }}</div>
@@ -31,9 +33,18 @@
              {% if backup_settings.backup_schedule_enabled %}checked{% endif %}>
       <span>{{ t('backup.schedule_enabled') }}</span>
     </label>
-    <label>{{ t('backup.interval_label') }}
+    <label>{{ t('backup.mode_label') }}
+      <select id="backup-schedule-mode">
+        <option value="interval" {% if backup_settings.backup_schedule_mode != 'daily' %}selected{% endif %}>{{ t('backup.mode_interval') }}</option>
+        <option value="daily" {% if backup_settings.backup_schedule_mode == 'daily' %}selected{% endif %}>{{ t('backup.mode_daily') }}</option>
+      </select></label>
+    <p class="muted backup-mode-hint" data-mode-hint="interval" {% if backup_settings.backup_schedule_mode == 'daily' %}hidden{% endif %}>{{ t('backup.mode_interval_hint') }}</p>
+    <p class="muted backup-mode-hint" data-mode-hint="daily" {% if backup_settings.backup_schedule_mode != 'daily' %}hidden{% endif %}>{{ t('backup.mode_daily_hint') }}</p>
+    <label id="backup-interval-field" {% if backup_settings.backup_schedule_mode == 'daily' %}hidden{% endif %}>{{ t('backup.interval_label') }}
       <input type="number" id="backup-interval-hours" min="1" max="720" step="1" required
              value="{{ backup_settings.backup_interval_hours }}"></label>
+    <label id="backup-daily-field" {% if backup_settings.backup_schedule_mode != 'daily' %}hidden{% endif %}>{{ t('backup.daily_time_label') }}
+      <input type="time" id="backup-daily-time" value="{{ backup_settings.backup_daily_time }}"></label>
     <label class="check">
       <input type="checkbox" id="backup-cleanup-enabled"
              {% if backup_settings.backup_cleanup_enabled %}checked{% endif %}>
@@ -47,6 +58,7 @@
         <input type="number" id="backup-retention-days" min="1" max="3650" step="1" required
                value="{{ backup_settings.backup_retention_days }}"></label>
     </div>
+    <p class="muted">{{ t('backup.cleanup_desc') }}</p>
     {% if backup_settings.backup_last_scheduled_at %}
     <p class="muted">{{ t('backup.schedule_last', value=backup_settings.backup_last_scheduled_at|localtime) }}</p>
     {% else %}
@@ -117,8 +129,8 @@
           <td>{{ item.created_at|localtime }}</td>
           <td class="num">{{ item.size_bytes }} {{ t('backup.bytes') }}</td>
           <td class="row-actions">
-            <a class="btn ghost small" href="/api/v1/backup/managed/{{ item.id }}/download">{{ t('backup.download_btn') }}</a>
-            <button type="button" class="btn danger small" data-action="delete-backup"
+            <a class="btn small" href="/api/v1/backup/managed/{{ item.id }}/download">{{ t('backup.download_btn') }}</a>
+            <button type="button" class="btn danger small danger-soft" data-action="delete-backup"
                     data-backup-id="{{ item.id }}">{{ t('backup.delete_btn') }}</button>
           </td>
         </tr>
@@ -152,7 +164,7 @@
     <div class="form-err" id="backup-delete-error" hidden></div>
     <div class="form-actions">
       <button type="button" class="btn" data-close-modal>{{ t('common.cancel') }}</button>
-      <button type="button" class="btn danger" id="backup-delete-btn" disabled>{{ t('backup.delete_confirm_btn') }}</button>
+      <button type="button" class="btn danger danger-soft" id="backup-delete-btn" disabled>{{ t('backup.delete_confirm_btn') }}</button>
     </div>
   </div>
 </div>

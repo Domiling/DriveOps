@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import urllib.request
+from pathlib import Path
 
 from ..config import Config
 from ..version import __version__
@@ -139,6 +140,11 @@ def download_file(
     return downloaded
 
 
+def _source_deployed() -> bool:
+    """程序目录是否为 git 源码部署（决定升级提示，不改变升级流程）。"""
+    return (Path(__file__).resolve().parents[2] / ".git").is_dir()
+
+
 def check(cfg: Config) -> dict:
     """执行一次更新检查。更新源为空表示已禁用，返回未检查状态。"""
     if not cfg.update_url:
@@ -150,6 +156,7 @@ def check(cfg: Config) -> dict:
             "latest": None,
             "release_url": None,
             "published_at": None,
+            "source_deployed": _source_deployed(),
         }
     release = fetch_latest_release(cfg.update_url)
     latest = normalize_tag(release["tag_name"])
@@ -161,4 +168,5 @@ def check(cfg: Config) -> dict:
         "latest": latest,
         "release_url": release["html_url"],
         "published_at": release["published_at"],
+        "source_deployed": _source_deployed(),
     }

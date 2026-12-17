@@ -46,4 +46,17 @@
     </main>
   </div>
 </div>
+
+{# 全站通用确认弹窗：所有高危动作（删除/吊销/彻底删除等）统一使用，替代浏览器原生 confirm #}
+<div class="modal-backdrop" id="confirm-backdrop" hidden>
+  <div class="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-head"><span id="confirm-title">{{ t('confirm.title') }}</span>
+      <button type="button" class="icon-btn" data-close-modal aria-label="{{ t('common.close') }}">✕</button></div>
+    <p class="confirm-message" id="confirm-message"></p>
+    <div class="form-actions">
+      <button type="button" class="btn" data-close-modal>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn danger danger-soft" id="confirm-ok-btn">{{ t('common.confirm') }}</button>
+    </div>
+  </div>
+</div>
 {% endblock %}

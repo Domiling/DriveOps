@@ -284,8 +284,14 @@ details.panel[open] > summary { border-bottom: 1px solid var(--border); margin-b
 .btn.primary:hover { background: var(--primary-dark); border-color: var(--primary-dark); }
 .btn.danger { color: var(--danger); border-color: var(--danger-border); background: var(--panel); }
 .btn.danger:hover { background: var(--danger-soft); border-color: var(--danger-border); }
-.btn.token-delete { background: var(--danger-soft); border-color: var(--danger-border); font-weight: 600; }
-.btn.token-delete:hover { background: var(--danger); border-color: var(--danger); color: var(--danger-button-fg); }
+/* 危险动作按钮统一效果：浅红底描边，悬停填充实色（与删除令牌一致）。 */
+.btn.danger-soft, .btn.token-delete { background: var(--danger-soft); border-color: var(--danger-border); font-weight: 600; }
+.btn.danger-soft:hover, .btn.token-delete:hover { background: var(--danger); border-color: var(--danger); color: var(--danger-button-fg); }
+
+/* 通用确认弹窗：全站高危动作共用（_shell.html 注入）。 */
+.confirm-modal { width: min(440px, 100%); }
+.confirm-modal .confirm-message { margin: 0; line-height: 1.7; }
+.confirm-modal .form-actions { margin-top: 18px; }
 .btn.danger-fill { background: var(--danger); border-color: var(--danger); color: var(--danger-button-fg); font-weight: 600; }
 .btn.danger-fill:hover { background: var(--danger-hover); border-color: var(--danger-hover); }
 .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
@@ -410,6 +416,10 @@ label.check > span { flex: 1; min-width: 0; }
 /* 两列信息区：系统设置、备份、账号信息与会话等面板在宽屏并排。 */
 .split-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; margin-bottom: 16px; }
 .split-grid > .panel { margin-bottom: 0; min-width: 0; }
+/* 备份页三块面板：导出/导入叠放左列，定时备份占右列，避免出现空网格位。 */
+.backup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; margin-bottom: 16px; }
+.backup-grid > .panel { margin-bottom: 0; min-width: 0; }
+.backup-side { display: grid; gap: 16px; min-width: 0; align-content: start; }
 
 /* ---------- report tabs ---------- */
 .tabs {
@@ -591,14 +601,22 @@ td.num.unsettled { color: var(--warn); }
 .quick-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* ---------- drawer / modal / toast ---------- */
+/* 表单弹窗（原右侧抽屉）：与确认/信息弹窗一致的居中形态，容器即遮罩层。 */
 .drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 50;
-  width: min(460px, 100%); background: var(--panel);
-  border-left: 1px solid var(--border); box-shadow: var(--shadow-lg);
-  padding: 20px; overflow-y: auto;
-  transform: translateX(100%); transition: transform 0.18s ease;
+  position: fixed; inset: 0; z-index: 50; overflow-y: auto;
+  display: flex; background: var(--backdrop);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  opacity: 0; transition: opacity 0.18s ease;
 }
-.drawer.open { transform: translateX(0); }
+.drawer[hidden] { display: none; }
+.drawer.open { opacity: 1; }
+.drawer:not([hidden]) .drawer-card { animation: modal-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.drawer-card {
+  width: min(520px, 100%); margin: auto; /* margin:auto 保证内容高于视口时从顶部完整滚动 */
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg); padding: 20px;
+}
 .drawer-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 15px; margin-bottom: 14px; }
 .modal-backdrop {
   position: fixed; inset: 0; background: var(--backdrop); z-index: 60;
@@ -681,8 +699,10 @@ td.num.unsettled { color: var(--warn); }
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg); width: min(400px, 100%); padding: 28px;
 }
-.auth-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; margin-bottom: 14px; }
-.auth-card h1 { font-size: 20px; margin: 0 0 8px; letter-spacing: -0.01em; }
+.auth-brand { display: flex; align-items: center; justify-content: center; margin-bottom: 16px; }
+.auth-brand .brand-mark { width: 56px; height: 56px; }
+.auth-card h1 { font-size: 20px; margin: 0 0 16px; letter-spacing: -0.01em; text-align: center; }
+.form-err.auth-err { margin: -8px 0 14px; }
 .auth-desc { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
 .auth-card .stack { gap: 14px; }
 
@@ -1047,12 +1067,15 @@ td.num.unsettled { color: var(--warn); }
   .dash-columns { grid-template-columns: 1fr; }
   .split-grid { grid-template-columns: 1fr; gap: 0; margin-bottom: 0; }
   .split-grid > .panel { margin-bottom: 16px; }
+  .backup-grid { grid-template-columns: 1fr; gap: 0; margin-bottom: 0; }
+  .backup-grid > .panel { margin-bottom: 16px; }
   .today { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .chart-bar, .chart-dot, .btn, .nav-item, .tab, .icon-btn, .toast,
-  .modal-backdrop:not([hidden]), .modal-backdrop:not([hidden]) .modal { transition: none; animation: none; }
+  .modal-backdrop:not([hidden]), .modal-backdrop:not([hidden]) .modal,
+  .drawer:not([hidden]), .drawer:not([hidden]) .drawer-card { transition: none; animation: none; }
   .upgrade-screen, .upgrade-card, .upgrade-spinner, .upgrade-progress-fill::after,
   .upgrade-step-dot::after, .upgrade-success-mark circle, .upgrade-success-mark path,
   .upgrade-error-mark, .upgrade-orb { animation: none; transition: none; }
@@ -1087,6 +1110,7 @@ td.num.unsettled { color: var(--warn); }
   .token-create-row .token-field, .token-create-row .token-field-name, .token-create-row .token-field-scope { flex: 1 1 100%; max-width: none; }
   .token-create-row .btn { flex: 1 1 100%; }
   .field-row { grid-template-columns: 1fr; }
-  .drawer { width: 100%; padding: 16px; }
+  .drawer { padding: 12px; }
+  .drawer-card { padding: 16px; }
   .row-actions .btn { margin-right: 4px; padding: 0 8px; }
 }

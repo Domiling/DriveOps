@@ -18,7 +18,7 @@
     <button class="btn" data-action="change-username">{{ t('accounts.username_btn') }}</button>
     <button class="btn" data-action="change-display-name">{{ t('accounts.display_name_btn') }}</button>
     <button class="btn" data-action="change-password">{{ t('accounts.password_btn') }}</button>
-    <button class="btn" data-action="logout-others">{{ t('accounts.logout_others') }}</button>
+    <button class="btn danger danger-soft" data-action="logout-others">{{ t('accounts.logout_others') }}</button>
   </div>
 </section>
 
@@ -108,7 +108,7 @@
           </td>
           <td class="row-actions">
             {% if item.status == 'active' %}
-            <button class="btn small" data-action="revoke-token" data-payload='{{ item | pretty }}'>{{ t('accounts.token_revoke') }}</button>
+            <button class="btn small danger danger-soft" data-action="revoke-token" data-payload='{{ item | pretty }}'>{{ t('accounts.token_revoke') }}</button>
             {% endif %}
             <button class="btn small danger token-delete" data-action="delete-token" data-payload='{{ item | pretty }}'>{{ t('accounts.token_delete') }}</button>
           </td>
@@ -132,7 +132,7 @@
         <input type="text" id="display-name-new" value="{{ user.display_name or '' }}" maxlength="64"></label>
       <div class="form-err" id="display-name-err" hidden></div>
       <div class="form-actions">
-        <button type="button" class="btn ghost" data-close-modal>{{ t('common.cancel') }}</button>
+        <button type="button" class="btn" data-close-modal>{{ t('common.cancel') }}</button>
         <button type="submit" class="btn primary">{{ t('common.save') }}</button>
       </div>
     </form>
@@ -149,7 +149,7 @@
         <input type="text" id="username-new" value="{{ user.username }}" autocomplete="username" required minlength="2" maxlength="64"></label>
       <div class="form-err" id="username-err" hidden></div>
       <div class="form-actions">
-        <button type="button" class="btn ghost" data-close-modal>{{ t('common.cancel') }}</button>
+        <button type="button" class="btn" data-close-modal>{{ t('common.cancel') }}</button>
         <button type="submit" class="btn primary">{{ t('common.save') }}</button>
       </div>
     </form>
@@ -162,7 +162,7 @@
       <button type="button" class="icon-btn" data-close-modal aria-label="{{ t('common.close') }}">✕</button></div>
     <p class="logout-confirm-copy">{{ t('accounts.logout_confirm_desc') }}</p>
     <div class="form-actions">
-      <button type="button" class="btn ghost" data-close-modal>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn" data-close-modal>{{ t('common.cancel') }}</button>
       <button type="button" class="btn danger-fill" data-action="confirm-logout-others">{{ t('accounts.logout_confirm_btn') }}</button>
     </div>
   </div>

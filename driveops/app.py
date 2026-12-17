@@ -143,6 +143,15 @@ def create_app(config: Config | None = None) -> FastAPI:
             raise RuntimeError(f"database integrity_check failed: {check}")
         logger.info("integrity_check: %s", check)
 
+        # 升级任务结算：新版本自身通过迁移与完整性检查即结算，不再依赖健康探针
+        # 被外部调用（跨版本升级时旧版重启助手不探活、部署又没有外部探活的
+        # 话，任务会长期停在「重启中」）；/health 因此保持只读。
+        reconcile_conn = db.connect(cfg)
+        try:
+            upgrade.reconcile_after_startup(reconcile_conn, cfg)
+        finally:
+            reconcile_conn.close()
+
         _warn_non_loopback_bind(cfg)
         scheduler = backup_manager.BackupScheduler(cfg)
         scheduler.start()

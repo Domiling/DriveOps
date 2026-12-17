@@ -25,7 +25,7 @@
 ## 页面与样式
 
 - 模板放 `driveops/web/templates`，样式/脚本只有 `static/app.css` 与 `static/app.js`（原生 JS，IIFE）。
-- 列表页为服务端渲染（筛选/排序/分页走 GET 参数），编辑通过抽屉（drawer）+ fetch 调用 API。
+- 列表页为服务端渲染（筛选/排序/分页走 GET 参数），新增/编辑通过居中弹窗（modal，复用 `.drawer` 容器的弹窗化样式）+ fetch 调用 API；所有高危动作的确认必须使用设计过的模态弹窗（`ConfirmDialog`），禁止浏览器原生 confirm；行内操作按钮一律为可见实心按钮，禁止 ghost 样式。
 - 金额列使用 `.num` 右对齐；表格必须包在 `.table-scroll` 内；390px 与 1440px 宽度不得出现页面级横向溢出（内部滚动可以）。
 - 外部资源一律不允许（字体/图标/脚本均随仓库分发或使用 data URI）。
 

@@ -95,6 +95,16 @@ def update(
             not isinstance(value, int) or isinstance(value, bool) or not minimum <= value <= maximum
         ):
             raise ApiError(400, i18n.t(error_key, minimum=minimum, maximum=maximum))
+    if "backup_schedule_mode" in fields:
+        value = fields["backup_schedule_mode"]
+        if value is not None and value not in backup_manager.SCHEDULE_MODES:
+            raise ApiError(400, i18n.t("err.backup_mode_invalid"))
+    if "backup_daily_time" in fields:
+        value = fields["backup_daily_time"]
+        if value is not None and not (
+            isinstance(value, str) and backup_manager.DAILY_TIME_RE.fullmatch(value.strip())
+        ):
+            raise ApiError(400, i18n.t("err.backup_time_invalid"))
     if "card_expiry_warn_days" in fields:
         value = fields["card_expiry_warn_days"]
         if value is not None and (
@@ -149,6 +159,20 @@ def update(
                 db.delete_setting(conn, key)
             else:
                 db.set_setting(conn, key, str(value))
+
+        # 备份模式与定时时刻：None 恢复默认（间隔模式 / 默认时刻）。
+        if "backup_schedule_mode" in fields:
+            mode = fields["backup_schedule_mode"]
+            if mode is None:
+                db.delete_setting(conn, backup_manager.SCHEDULE_MODE_KEY)
+            else:
+                db.set_setting(conn, backup_manager.SCHEDULE_MODE_KEY, mode)
+        if "backup_daily_time" in fields:
+            time_value = fields["backup_daily_time"]
+            if time_value is None:
+                db.delete_setting(conn, backup_manager.SCHEDULE_DAILY_TIME_KEY)
+            else:
+                db.set_setting(conn, backup_manager.SCHEDULE_DAILY_TIME_KEY, time_value.strip())
 
     with db.tx(conn):
         after = current(conn, cfg)

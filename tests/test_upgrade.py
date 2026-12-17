@@ -147,18 +147,30 @@ def test_upgrade_success_applies_package_and_reconcile_marks_done(monkeypatch, t
         assert backup_conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     finally:
         backup_conn.close()
-    # 只有新版本健康探针成功后才解除跨进程写锁并补写审计
+    # 结算由新版本启动流程（lifespan）完成，不再依赖健康探针被外部调用；
+    # 这里模拟新版本进程启动：版本号匹配后 reconcile 结算任务并补写审计。
     monkeypatch.setattr(upgrade, "__version__", TARGET_VERSION)
     monkeypatch.setattr(system_api, "__version__", TARGET_VERSION)
+    reconcile_conn = db.connect(cfg)
+    try:
+        upgrade.reconcile_after_startup(reconcile_conn, cfg)
+    finally:
+        reconcile_conn.close()
+    # /health 保持只读：连续调用不改变任务状态与审计。
     health = client.get("/api/v1/system/health")
     assert health.status_code == 200
     assert health.json()["data"]["status"] == "ok"
     assert health.json()["data"]["version"] == TARGET_VERSION
+    health_again = client.get("/api/v1/system/health")
+    assert health_again.status_code == 200
     conn = db.connect(cfg)
     try:
         row = conn.execute(
             "SELECT action, entity_id, before_json, after_json FROM audit_log WHERE action='system.upgrade'"
         ).fetchone()
+        count = conn.execute(
+            "SELECT COUNT(*) FROM audit_log WHERE action='system.upgrade'"
+        ).fetchone()[0]
     finally:
         conn.close()
     done = upgrade.get_task(cfg, state["id"])
@@ -166,10 +178,18 @@ def test_upgrade_success_applies_package_and_reconcile_marks_done(monkeypatch, t
     assert not upgrade.is_upgrade_running(cfg)
     assert done["progress"] == 100
     assert done["stage"] == "done"
+    # 阶段历史完整：各阶段都有开始/结束时间，最后一段在结算时关闭。
+    stage_names = [item["stage"] for item in done["stages"]]
+    assert stage_names[:4] == ["preparing", "checking", "downloading", "verifying"]
+    assert all(item["started_at"] and item["ended_at"] for item in done["stages"])
     assert row is not None
+    assert count == 1
     assert row["entity_id"] == TARGET_VERSION
     assert __version__ in row["before_json"]
     assert TARGET_VERSION in row["after_json"]
+    # 成功后任务工作区已清理：发布包/暂存/旧包备份不再残留（状态 JSON 保留）。
+    work_dir = upgrade.state_dir(cfg) / f"task-{state['id']}"
+    assert not work_dir.exists() or not any(work_dir.iterdir())
 
 
 def test_upgrade_checksum_mismatch_fails_without_touching_program(monkeypatch, tmp_path, cfg, client, authed):
@@ -248,6 +268,63 @@ def test_restart_state_keeps_write_lock_across_process_restart(monkeypatch, cfg)
     state.update(status="succeeded", stage="done")
     upgrade._write_state(cfg, state)
     assert not upgrade.is_upgrade_running(cfg)
+
+
+def test_upgrade_state_records_stage_history_and_download_bytes(cfg):
+    """阶段切换写入开始/结束时间；下载字节进度进入任务状态并在换段后清空。"""
+    state = upgrade._new_state(cfg, actor={"id": 1, "username": "admin"}, ip="")
+    upgrade._write_state(cfg, state)
+    upgrade._update_state(cfg, state["id"], stage="checking", progress=8)
+    upgrade._update_state(cfg, state["id"], stage="downloading", progress=15)
+    upgrade._update_state(cfg, state["id"], progress=30, downloaded_bytes=1024, total_bytes=4096)
+    current = upgrade.get_task(cfg, state["id"])
+    assert current["downloaded_bytes"] == 1024
+    assert current["total_bytes"] == 4096
+    names = [item["stage"] for item in current["stages"]]
+    assert names == ["preparing", "checking", "downloading"]
+    assert current["stages"][0]["ended_at"] and current["stages"][1]["ended_at"]
+    assert current["stages"][-1]["ended_at"] is None
+
+    # 换段后字节进度清空，避免其他阶段残留旧值
+    upgrade._update_state(cfg, state["id"], stage="verifying", progress=48,
+                          downloaded_bytes=None, total_bytes=None)
+    cleared = upgrade.get_task(cfg, state["id"])
+    assert cleared["downloaded_bytes"] is None and cleared["total_bytes"] is None
+    assert [item["stage"] for item in cleared["stages"]] == [
+        "preparing", "checking", "downloading", "verifying",
+    ]
+
+
+def test_startup_reconcile_finalizes_task_without_health_probe(client, cfg, db_conn, monkeypatch, tmp_path):
+    """新版本进程启动即结算升级任务：不依赖外部调用 /health（跨版本升级不空等）。"""
+    monkeypatch.setattr(upgrade, "_work_base", lambda: tmp_path / "upgrade-work")
+    state = upgrade._new_state(cfg, actor={"id": 1, "username": "lunga"}, ip="127.0.0.1")
+    state.update(status="restarting", stage="restarting", target_version=__version__)
+    upgrade._write_state(cfg, state)
+    assert upgrade.is_upgrade_running(cfg)
+
+    from fastapi.testclient import TestClient
+    from driveops.app import create_app
+
+    with TestClient(create_app(cfg)):
+        pass  # 启动 lifespan 内完成结算
+
+    done = upgrade.get_task(cfg, state["id"])
+    assert done["status"] == "succeeded"
+    assert done["stage"] == "done"
+    assert not upgrade.is_upgrade_running(cfg)
+    row = db_conn.execute(
+        "SELECT entity_id FROM audit_log WHERE action='system.upgrade'"
+    ).fetchone()
+    assert row is not None and row["entity_id"] == __version__
+
+    # /health 保持只读：再次调用不重复写审计、不改任务状态
+    with TestClient(create_app(cfg)) as client:
+        assert client.get("/api/v1/system/health").status_code == 200
+    count = db_conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action='system.upgrade'"
+    ).fetchone()[0]
+    assert count == 1
 
 
 def test_upgrade_backup_retention_keeps_configured_latest_snapshot(cfg):
@@ -364,6 +441,11 @@ def test_restart_helper_health_check_controls_rollback(
     )
 
     assert result.returncode == expected_exit
+    # 助手日志逐行带 UTC 时间戳，便于核对各步骤耗时（实测反馈 #2）
+    if log_path.exists():
+        for line in log_path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                assert re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z ", line), line
     assert (package / "version.py").read_text(encoding="utf-8").strip() == (
         f'__version__ = "{expected_version}"'
     )
@@ -444,6 +526,8 @@ def test_upgrade_page_and_settings_ui_render(client, authed):
     assert settings.status_code == 200
     assert 'id="upgrade-confirm-backdrop"' in settings.text
     assert 'id="upgrade-confirm-btn"' in settings.text
+    # 源码 git 部署提示行默认隐藏，由检查结果控制显隐
+    assert 'id="upgrade-git-warn" hidden' in settings.text
 
     css = client.get("/static/app.css").text
     assert ".upgrade-screen" in css and ".upgrade-card" in css

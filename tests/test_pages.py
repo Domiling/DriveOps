@@ -187,10 +187,12 @@ def test_layout_shell_and_controls_are_unified(client, authed):
         assert page.status_code == 200
         assert 'class="toolbar-actions"' in page.text, path
 
-    for path in ("/settings", "/backup", "/accounts"):
+    for path in ("/settings", "/accounts"):
         page = client.get(path)
         assert page.status_code == 200
         assert 'class="split-grid"' in page.text, path
+    # 备份页使用自己的三面板网格（导出/导入叠放左列，定时备份右列）
+    assert 'class="backup-grid"' in client.get("/backup").text
 
     assert 'class="stat-grid stat-grid-dashboard"' in home.text
     assert 'class="todo-dot"' in home.text
@@ -262,8 +264,11 @@ def test_ui_polish_regressions(client, authed):
 
     accounts = client.get("/accounts")
     assert accounts.status_code == 200
-    assert 'class="btn" data-action="logout-others"' in accounts.text
+    assert 'class="btn danger danger-soft" data-action="logout-others"' in accounts.text
     assert 'class="btn ghost" data-action="logout-others"' not in accounts.text
+    # 确认弹窗保留：下线其他会话仍走模态确认，仅触发按钮改为危险样式。
+    assert 'id="logout-others-backdrop"' in accounts.text
+    assert 'data-action="confirm-logout-others"' in accounts.text
     assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", accounts.text)
 
     platform = make_platform(client, authed)
@@ -324,7 +329,62 @@ def test_accounts_username_and_sessions_ui(client, authed):
     assert 'id="logout-others-backdrop"' in page.text
     assert 'data-action="confirm-logout-others"' in page.text
     assert 'class="btn small danger token-delete"' in page.text
+    assert 'class="btn small danger danger-soft" data-action="revoke-token"' in page.text
     assert "共 1 个活跃会话" in page.text
+
+
+def test_backup_page_layout_and_schedule_controls(client, authed):
+    """备份页三面板网格布局、备份模式选择与清理文案回归。"""
+    created = client.post("/api/v1/backup/managed", headers={"X-CSRF-Token": authed})
+    assert created.status_code == 200
+    page = client.get("/backup")
+    assert page.status_code == 200
+    css = client.get("/static/app.css").text
+    # 导出/导入叠放左列，定时备份占右列，不再出现空网格位
+    assert 'class="backup-grid"' in page.text
+    assert ".backup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));" in css
+    assert ".backup-grid { grid-template-columns: 1fr;" in css
+    # 备份模式与每天定时时刻控件
+    assert 'id="backup-schedule-mode"' in page.text
+    assert 'id="backup-daily-time"' in page.text
+    assert "每天定时" in page.text
+    # 清理文案可读：不再使用「清理检查周期」
+    assert "清理检查间隔" in page.text
+    assert "清理检查周期" not in page.text
+    # 危险动作按钮统一危险样式
+    assert 'class="btn danger danger-soft" id="backup-import-btn"' in page.text
+    assert 'class="btn danger small danger-soft" data-action="delete-backup"' in page.text
+
+
+def test_row_actions_visible_and_confirm_modal_unified(client, authed):
+    """行内操作全部为可见按钮；高危动作统一走设计过的确认弹窗（不再用原生 confirm）。"""
+    js = client.get("/static/app.js").text
+
+    # 班次页「查看订单」、备份页「下载」必须是实心按钮，不能是 ghost 文字
+    make_shift(client, authed, "2026-01-20")
+    shifts = client.get("/shifts")
+    assert shifts.status_code == 200
+    assert 'class="btn small ghost" href="/orders?shift_date=' not in shifts.text
+    assert 'class="btn small" href="/orders?shift_date=' in shifts.text
+    assert 'class="btn small danger danger-soft batch-remove"' in shifts.text
+
+    created = client.post("/api/v1/backup/managed", headers={"X-CSRF-Token": authed})
+    assert created.status_code == 200
+    backup_page = client.get("/backup")
+    assert backup_page.status_code == 200
+    assert 'class="btn ghost small"' not in backup_page.text
+    assert 'class="btn small" href="/api/v1/backup/managed/' in backup_page.text
+
+    # 通用确认弹窗在所有主框架页面渲染，JS 统一经 ConfirmDialog 调起
+    for path in ("/shifts", "/orders", "/expenses", "/cards", "/platforms", "/trash", "/accounts"):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert 'id="confirm-backdrop"' in page.text, path
+        assert 'id="confirm-ok-btn"' in page.text, path
+    assert "ConfirmDialog" in js
+    assert "confirm-backdrop" in js
+    # 吊销令牌也有确认文案
+    assert "accounts.token_revoke_warn" in js
 
 
 def test_unknown_page_returns_404(client, authed):

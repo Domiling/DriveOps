@@ -77,7 +77,7 @@ log_path = sys.argv[17]
 
 def log(message):
     with open(log_path, "a", encoding="utf-8") as stream:
-        stream.write(message + "\\n")
+        stream.write(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + " " + message + "\\n")
 
 if os.name == "nt":
     SYNCHRONIZE = 0x00100000
@@ -102,15 +102,15 @@ else:
 
 def serve():
     os.chdir(cwd)
-    with open(log_path, "ab") as output:
-        return subprocess.Popen(
-            [sys.executable, "-m", "driveops", "serve"],
-            cwd=cwd,
-            stdin=subprocess.DEVNULL,
-            stdout=output,
-            stderr=subprocess.STDOUT,
-            close_fds=True,
-        )
+    # 不重定向标准输出：新进程继承助手的标准输出/错误，而助手继承原服务
+    # 进程的日志目标（部署方重定向的固定文件），避免重启后日志被写进升级
+    # 临时目录、临时目录清理后日志断档。
+    return subprocess.Popen(
+        [sys.executable, "-m", "driveops", "serve"],
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        close_fds=True,
+    )
 
 def healthy(process, expected_version):
     host = "[" + health_host + "]" if ":" in health_host else health_host
@@ -180,6 +180,10 @@ def write_failure(message):
     with open(state_path, "r", encoding="utf-8") as stream:
         state = json.load(stream)
     state.update(status="failed", stage="failed", error=message)
+    # 关闭未结束的阶段记录（阶段耗时统计用）。
+    history = state.get("stages")
+    if isinstance(history, list) and history and not history[-1].get("ended_at"):
+        history[-1]["ended_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     temporary = state_path + ".tmp"
     with open(temporary, "w", encoding="utf-8") as stream:
@@ -204,8 +208,8 @@ if new_process is not None and healthy(new_process, target_version):
     log("New version passed the local health check.")
     raise SystemExit(0)
 
-# 健康端点可能已完成结算，但本机 HTTP 响应在传输中丢失；此时不能回滚
-# 已解除写锁的数据库，否则会覆盖健康检查后产生的业务写入。
+# 新版本启动流程（lifespan）可能已完成结算，但本机健康检查响应在传输中丢失；
+# 此时不能回滚已解除写锁的数据库，否则会覆盖健康检查后产生的业务写入。
 if state_is_succeeded():
     log("Health check was finalized by the new version; skipping rollback.")
     raise SystemExit(0)
@@ -306,6 +310,11 @@ def _new_state(cfg, *, actor: dict | None, ip: str) -> dict:
         "status": "running",
         "stage": "preparing",
         "progress": 0,
+        # 阶段历史：每段含 stage/started_at/ended_at，用于事后核对各阶段耗时。
+        "stages": [{"stage": "preparing", "started_at": now, "ended_at": None}],
+        # 下载字节进度（仅 downloading 阶段有效，其他阶段为 null）。
+        "downloaded_bytes": None,
+        "total_bytes": None,
         "current_version": __version__,
         "target_version": None,
         "error": None,
@@ -323,6 +332,14 @@ def _update_state(cfg, task_id: str, **changes) -> dict:
         state = _load_state(cfg, task_id)
         if state is None:
             raise RuntimeError(f"upgrade task missing: {task_id}")
+        # 阶段切换时关闭上一段耗时记录并开启新的一段。
+        new_stage = changes.get("stage")
+        if new_stage and new_stage != state.get("stage"):
+            now = utc_now_iso()
+            history = state.setdefault("stages", [])
+            if history and history[-1].get("ended_at") is None:
+                history[-1]["ended_at"] = now
+            history.append({"stage": new_stage, "started_at": now, "ended_at": None})
         state.update(changes)
         state["updated_at"] = utc_now_iso()
         _write_state(cfg, state)
@@ -338,6 +355,9 @@ def public_state(state: dict | None) -> dict | None:
         "status": state.get("status"),
         "stage": state.get("stage"),
         "progress": int(state.get("progress") or 0),
+        "stages": [dict(item) for item in (state.get("stages") or [])],
+        "downloaded_bytes": state.get("downloaded_bytes"),
+        "total_bytes": state.get("total_bytes"),
         "current_version": state.get("current_version"),
         "target_version": state.get("target_version"),
         "error": state.get("error"),
@@ -646,6 +666,25 @@ def _health_host(cfg) -> str:
     return host
 
 
+def _helper_streams(log_file) -> dict:
+    """重启助手的输出目标（新服务进程随之继承）。
+
+    优先原样继承旧服务进程自己的 stdout/stderr——部署方重定向的固定日志
+    文件——避免重启后日志被写进升级临时目录、临时目录清理后日志断档；
+    无法安全继承时（Windows 控制台、句柄已失效）回落升级工作目录内的
+    restart.log。
+    """
+    inheritable = os.name != "nt" or not (os.isatty(1) or os.isatty(2))
+    if inheritable:
+        try:
+            os.fstat(1)
+            os.fstat(2)
+            return {"stdout": 1, "stderr": 2}
+        except OSError:
+            pass
+    return {"stdout": log_file, "stderr": log_file}
+
+
 def _spawn_restarter(
     cfg,
     root: Path,
@@ -664,10 +703,9 @@ def _spawn_restarter(
         "cwd": os.getcwd(),
         "env": os.environ.copy(),
         "stdin": subprocess.DEVNULL,
-        "stdout": log_file,
-        "stderr": log_file,
         "close_fds": True,
     }
+    kwargs.update(_helper_streams(log_file))
     if os.name == "nt":
         kwargs["creationflags"] = (
             getattr(subprocess, "DETACHED_PROCESS", 0)
@@ -742,14 +780,18 @@ def _run_task(cfg, task_id: str, root: Path, work_dir: Path) -> None:
             pct = max(15, min(45, pct))
             if pct != last_progress[0]:
                 last_progress[0] = pct
-                _update_state(cfg, task_id, progress=pct)
+                # 连同字节进度一起写入，前端可显示「已下载 x / 总 y」。
+                _update_state(cfg, task_id, progress=pct,
+                              downloaded_bytes=done, total_bytes=(total or None))
 
         try:
             updates.download_file(asset["url"], str(archive), progress_cb=download_progress)
         except Exception as exc:  # noqa: BLE001 - 网络/IO 错误统一转换为升级错误
             fail("err.upgrade_download_failed", detail=str(exc) or exc.__class__.__name__)
 
-        _update_state(cfg, task_id, stage="verifying", progress=48)
+        # 下载结束，清掉字节进度避免其他阶段残留旧值。
+        _update_state(cfg, task_id, stage="verifying", progress=48,
+                      downloaded_bytes=None, total_bytes=None)
         if _sha256_file(archive).lower() != expected_sha.lower():
             fail("err.upgrade_checksum_mismatch")
         staged_root = work_dir / "staged"
@@ -838,8 +880,28 @@ def _run_task(cfg, task_id: str, root: Path, work_dir: Path) -> None:
                 _ACTIVE_TASK_ID = None
 
 
+def _cleanup_task_work_dir(directory: Path, task_id: str, *, keep_failures: int = 5) -> None:
+    """结算成功后清理任务工作区，并限制失败现场的数量上限。
+
+    发布包、暂存目录、旧程序包备份等大件只对失败回滚有用，成功后一律删除；
+    任务状态 JSON 位于 state_dir 根目录，不受影响。助手进程可能仍持有
+    restart.log 句柄（Windows），删除失败按忽略处理。
+    """
+    shutil.rmtree(directory / f"task-{task_id}", ignore_errors=True)
+    try:
+        task_dirs = sorted(
+            (path for path in directory.glob("task-*") if path.is_dir()),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return
+    for path in task_dirs[keep_failures:]:
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def reconcile_after_startup(conn: sqlite3.Connection, cfg) -> None:
-    """健康探针确认目标版本已就绪后结算升级任务并补写审计日志。"""
+    """新版本启动后结算升级任务并补写审计日志（迁移与完整性检查通过即结算）。"""
     directory = state_dir(cfg)
     for path in sorted(directory.glob("*.json")):
         try:
@@ -854,9 +916,14 @@ def reconcile_after_startup(conn: sqlite3.Connection, cfg) -> None:
             continue
         try:
             if target == __version__:
+                history = state.setdefault("stages", [])
+                if history and not history[-1].get("ended_at"):
+                    history[-1]["ended_at"] = utc_now_iso()
                 state.update(status="succeeded", stage="done", progress=100, error=None,
                              updated_at=utc_now_iso())
                 _write_state(cfg, state)
+                # 成功即清理任务工作区（发布包/暂存/旧包备份），失败现场另行限份保留。
+                _cleanup_task_work_dir(directory, str(state.get("id") or ""))
                 if not state.get("audit_recorded"):
                     actor = {
                         "id": state.get("actor_id"),

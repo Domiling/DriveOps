@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/v1/system", tags=["system"])
 
 @router.get("/health")
 def health(request: Request, conn: sqlite3.Connection = Depends(get_db)) -> dict:
-    """存活探针 + 数据库检查。公开访问，便于负载均衡器探测。"""
+    """存活探针 + 数据库检查。公开访问，便于负载均衡器探测。只读，无副作用。"""
     try:
         applied = len(migrations.applied_versions(conn))
         declared = len(migrations.migration_files(migrations.DEFAULT_MIGRATIONS_DIR))
@@ -30,9 +30,6 @@ def health(request: Request, conn: sqlite3.Connection = Depends(get_db)) -> dict
         db_status = "error"
         applied = declared = -1
     status = "ok" if db_status == "ok" and applied == declared else "degraded"
-    if status == "ok":
-        # 只有新版本通过启动迁移与完整性检查、能响应健康探针后才解除升级写锁。
-        upgrade_service.reconcile_after_startup(conn, request.app.state.config)
     return ok({
         "status": status,
         "database": db_status,

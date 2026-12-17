@@ -119,6 +119,31 @@ def test_backup_schedule_settings_validate_and_persist(client, authed):
     assert unchanged["backup_interval_hours"] == 12
 
 
+def test_backup_schedule_mode_and_daily_time(client, authed):
+    """备份模式与每天定时时刻：合法值持久化，非法值 400 且不改现状。"""
+    response = _put(client, authed, {"backup_schedule_mode": "daily", "backup_daily_time": "03:30"})
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["backup_schedule_mode"] == "daily"
+    assert data["backup_daily_time"] == "03:30"
+
+    for bad_mode in ("hourly", "every-day", ""):
+        assert _put(client, authed, {"backup_schedule_mode": bad_mode}).status_code == 400, bad_mode
+    for bad_time in ("24:00", "3:30", "03:60", "3点半", ""):
+        assert _put(client, authed, {"backup_daily_time": bad_time}).status_code == 400, bad_time
+
+    unchanged = client.get("/api/v1/settings", headers={"X-CSRF-Token": authed}).json()["data"]
+    assert unchanged["backup_schedule_mode"] == "daily"
+    assert unchanged["backup_daily_time"] == "03:30"
+
+    # 显式 null 恢复默认：间隔模式 + 默认时刻
+    response = _put(client, authed, {"backup_schedule_mode": None, "backup_daily_time": None})
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["backup_schedule_mode"] == "interval"
+    assert data["backup_daily_time"] == "03:00"
+
+
 def test_put_partial_update_keeps_other_key(client, authed):
     assert _put(client, authed, {"timezone": "Asia/Shanghai"}).status_code == 200
     # 只更新提醒窗口，时区覆盖不应被清除

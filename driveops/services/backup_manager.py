@@ -24,6 +24,8 @@ UPGRADE_SNAPSHOT_RE = re.compile(r"^pre-upgrade-[A-Za-z0-9._-]+\.db$")
 
 SCHEDULE_ENABLED_KEY = "backup_schedule_enabled"
 SCHEDULE_INTERVAL_KEY = "backup_interval_hours"
+SCHEDULE_MODE_KEY = "backup_schedule_mode"
+SCHEDULE_DAILY_TIME_KEY = "backup_daily_time"
 SCHEDULE_LAST_ATTEMPT_KEY = "backup_schedule_last_attempt"
 SCHEDULE_LAST_SUCCESS_KEY = "backup_schedule_last_success"
 SCHEDULE_LAST_ERROR_KEY = "backup_schedule_last_error"
@@ -37,7 +39,11 @@ CLEANUP_LAST_ERROR_KEY = "backup_cleanup_last_error"
 DEFAULT_BACKUP_INTERVAL_HOURS = 24
 DEFAULT_CLEANUP_INTERVAL_DAYS = 1
 DEFAULT_RETENTION_DAYS = 30
+DEFAULT_DAILY_TIME = "03:00"
 SCHEDULER_POLL_SECONDS = 60
+
+SCHEDULE_MODES = {"interval", "daily"}
+DAILY_TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 def backup_directory(cfg: Config) -> Path:
@@ -81,11 +87,25 @@ def _stored_int(conn: sqlite3.Connection, key: str, default: int, low: int, high
     return parsed if low <= parsed <= high else default
 
 
+def _stored_mode(conn: sqlite3.Connection) -> str:
+    """备份模式：interval=固定间隔；daily=每天定时。非法值回落 interval。"""
+    value = db.get_setting(conn, SCHEDULE_MODE_KEY)
+    return value if value in SCHEDULE_MODES else "interval"
+
+
+def _stored_daily_time(conn: sqlite3.Connection) -> str:
+    """每日定时的执行时刻（HH:MM，应用时区）；非法值回落默认时刻。"""
+    value = db.get_setting(conn, SCHEDULE_DAILY_TIME_KEY) or DEFAULT_DAILY_TIME
+    return value if DAILY_TIME_RE.fullmatch(value) else DEFAULT_DAILY_TIME
+
+
 def schedule_settings(conn: sqlite3.Connection) -> dict:
     """读取并安全规范化持久化的备份计划设置。"""
     return {
         "backup_schedule_enabled": _stored_bool(conn, SCHEDULE_ENABLED_KEY),
         "backup_interval_hours": _stored_int(conn, SCHEDULE_INTERVAL_KEY, DEFAULT_BACKUP_INTERVAL_HOURS, 1, 720),
+        "backup_schedule_mode": _stored_mode(conn),
+        "backup_daily_time": _stored_daily_time(conn),
         "backup_cleanup_enabled": _stored_bool(conn, CLEANUP_ENABLED_KEY),
         "backup_cleanup_interval_days": _stored_int(
             conn, CLEANUP_INTERVAL_KEY, DEFAULT_CLEANUP_INTERVAL_DAYS, 1, 3650
@@ -271,6 +291,22 @@ def _is_due(last_attempt: str | None, now: datetime, interval: timedelta) -> boo
     return previous is None or now >= previous + interval
 
 
+def _daily_due(last_attempt: str | None, now_utc: datetime, daily_time: str, cfg: Config) -> bool:
+    """每日定时模式：本地时区里最近一个「设定时刻」若尚未执行则视为到期。
+
+    例：设定 03:00，今天 03:00 已过而上次执行早于该时刻 → 到期；
+    今天 03:00 未到时，最近一次应执行点是昨天 03:00。
+    """
+    hour_text, minute_text = daily_time.split(":", 1)
+    now_local = cfg.to_local(now_utc)
+    candidate = now_local.replace(hour=int(hour_text), minute=int(minute_text),
+                                  second=0, microsecond=0)
+    if candidate > now_local:
+        candidate -= timedelta(days=1)
+    previous = _parse_timestamp(last_attempt)
+    return previous is None or cfg.to_local(previous) < candidate
+
+
 def run_scheduled_once(cfg: Config, *, now: datetime | None = None) -> dict:
     """检查并执行一次到期的定时备份与清理；数据库事务避免多 worker 重复触发。"""
     current_time = (now or _utc_now()).astimezone(timezone.utc)
@@ -278,10 +314,17 @@ def run_scheduled_once(cfg: Config, *, now: datetime | None = None) -> dict:
     try:
         with db.tx(conn):
             plan = schedule_settings(conn)
-            do_backup = plan["backup_schedule_enabled"] and _is_due(
-                db.get_setting(conn, SCHEDULE_LAST_ATTEMPT_KEY),
-                current_time,
-                timedelta(hours=plan["backup_interval_hours"]),
+            do_backup = plan["backup_schedule_enabled"] and (
+                _daily_due(
+                    db.get_setting(conn, SCHEDULE_LAST_ATTEMPT_KEY),
+                    current_time, plan["backup_daily_time"], cfg,
+                )
+                if plan["backup_schedule_mode"] == "daily"
+                else _is_due(
+                    db.get_setting(conn, SCHEDULE_LAST_ATTEMPT_KEY),
+                    current_time,
+                    timedelta(hours=plan["backup_interval_hours"]),
+                )
             )
             do_cleanup = plan["backup_cleanup_enabled"] and _is_due(
                 db.get_setting(conn, CLEANUP_LAST_ATTEMPT_KEY),

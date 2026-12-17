@@ -27,6 +27,51 @@
     setTimeout(function () { el.remove(); }, 3500);
   }
 
+  /* ---------- 通用确认弹窗：全站高危动作统一走设计过的模态弹窗，不用浏览器原生 confirm ---------- */
+  var ConfirmDialog = (function () {
+    var pendingAction = null;
+    function open(opts) {
+      var backdrop = $("#confirm-backdrop");
+      if (!backdrop) {
+        // 极端兜底：弹窗未渲染时不阻塞操作
+        if (window.confirm(opts.message || "")) opts.onConfirm();
+        return;
+      }
+      var title = $("#confirm-title");
+      var message = $("#confirm-message");
+      var okBtn = $("#confirm-ok-btn");
+      if (title) title.textContent = opts.title || T["confirm.title"] || "确认操作";
+      if (message) message.textContent = opts.message || "";
+      if (okBtn) {
+        okBtn.textContent = opts.confirmText || T["common.confirm"] || "确认";
+        okBtn.className = "btn " + (opts.danger === false ? "primary" : "danger danger-soft");
+        setTimeout(function () { okBtn.focus(); }, 0);
+      }
+      pendingAction = opts.onConfirm || null;
+      backdrop.hidden = false;
+    }
+    function close() {
+      var backdrop = $("#confirm-backdrop");
+      if (backdrop) backdrop.hidden = true;
+      pendingAction = null;
+    }
+    function bind() {
+      var backdrop = $("#confirm-backdrop");
+      if (!backdrop) return;
+      var okBtn = $("#confirm-ok-btn");
+      if (okBtn) okBtn.addEventListener("click", function () {
+        if (okBtn.disabled) return;
+        var action = pendingAction;
+        close();
+        if (action) action();
+      });
+      backdrop.addEventListener("click", function (e) {
+        if (e.target === backdrop) close();
+      });
+    }
+    return { open: open, close: close, bind: bind };
+  })();
+
   /* ---------- 主题切换（localStorage 持久化，无显式选择时跟随系统）---------- */
   function storedTheme() {
     try {
@@ -114,6 +159,18 @@
     setTimeout(function () { el.hidden = true; }, 180);
   }
   function bindDrawerControls() {
+    // 抽屉改为居中弹窗形态：把标题与表单包进卡片元素，抽屉容器本身作为遮罩层；
+    // 点击遮罩空白处关闭（与确认弹窗交互一致）。
+    $all(".drawer").forEach(function (drawer) {
+      if (drawer.querySelector(".drawer-card")) return;
+      var card = document.createElement("div");
+      card.className = "drawer-card";
+      while (drawer.firstChild) card.appendChild(drawer.firstChild);
+      drawer.appendChild(card);
+      drawer.addEventListener("click", function (e) {
+        if (e.target === drawer) closeDrawer(drawer.id);
+      });
+    });
     $all("[data-open-drawer]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var drawer = document.getElementById(btn.getAttribute("data-open-drawer"));
@@ -323,6 +380,8 @@
         if (backdrop) { backdrop.hidden = true; }
       });
     });
+    // 通用确认弹窗（全站高危动作共用）
+    ConfirmDialog.bind();
     var pwBackdrop = $("#pw-backdrop");
     if (pwBackdrop) {
       pwBackdrop.addEventListener("click", function (e) {
@@ -448,10 +507,14 @@
         var item = JSON.parse(btn.getAttribute("data-payload"));
         var msg = (T["platforms.delete_warn"] || "confirm delete?")
           .replace("{name}", item.name).replace("{n}", item.order_count);
-        if (!window.confirm(msg)) return;
-        api("DELETE", "/api/v1/platforms/" + item.id + "?confirm=true")
-          .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
-          .catch(function (ex) { toast(ex.message, "error"); });
+        ConfirmDialog.open({
+          message: msg,
+          onConfirm: function () {
+            api("DELETE", "/api/v1/platforms/" + item.id + "?confirm=true")
+              .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
+              .catch(function (ex) { toast(ex.message, "error"); });
+          }
+        });
       });
     });
   }
@@ -491,10 +554,14 @@
       btn.addEventListener("click", function () {
         var item = JSON.parse(btn.getAttribute("data-payload"));
         var msg = (T["shifts.delete_warn"] || "confirm delete?").replace("{n}", item.order_count);
-        if (!window.confirm(msg)) return;
-        api("DELETE", "/api/v1/shifts/" + encodeURIComponent(item.work_date) + "?confirm=true")
-          .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
-          .catch(function (ex) { toast(ex.message, "error"); });
+        ConfirmDialog.open({
+          message: msg,
+          onConfirm: function () {
+            api("DELETE", "/api/v1/shifts/" + encodeURIComponent(item.work_date) + "?confirm=true")
+              .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
+              .catch(function (ex) { toast(ex.message, "error"); });
+          }
+        });
       });
     });
 
@@ -700,11 +767,15 @@
 
     $all('[data-action="delete-order"]').forEach(function (btn) {
       btn.addEventListener("click", function () {
-        if (!window.confirm(T["js.delete_confirm"] || "confirm delete?")) return;
         var item = JSON.parse(btn.getAttribute("data-payload"));
-        api("DELETE", "/api/v1/orders/" + item.id + "?confirm=true")
-          .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
-          .catch(function (ex) { toast(ex.message, "error"); });
+        ConfirmDialog.open({
+          message: T["orders.delete_warn"] || "confirm delete?",
+          onConfirm: function () {
+            api("DELETE", "/api/v1/orders/" + item.id + "?confirm=true")
+              .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
+              .catch(function (ex) { toast(ex.message, "error"); });
+          }
+        });
       });
     });
   }
@@ -749,10 +820,14 @@
         var item = JSON.parse(btn.getAttribute("data-payload"));
         var msg = (T[opts.deleteWarnKey] || "confirm delete?")
           .replace("{name}", item.name).replace("{n}", item[opts.countField] || 0);
-        if (!window.confirm(msg)) return;
-        api("DELETE", opts.apiBase + "/" + item.id + "?confirm=true")
-          .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
-          .catch(function (ex) { toast(ex.message, "error"); });
+        ConfirmDialog.open({
+          message: msg,
+          onConfirm: function () {
+            api("DELETE", opts.apiBase + "/" + item.id + "?confirm=true")
+              .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
+              .catch(function (ex) { toast(ex.message, "error"); });
+          }
+        });
       });
     });
   }
@@ -785,11 +860,15 @@
 
     $all('[data-action="delete-expense"]').forEach(function (btn) {
       btn.addEventListener("click", function () {
-        if (!window.confirm(T["js.delete_confirm"] || "confirm delete?")) return;
         var item = JSON.parse(btn.getAttribute("data-payload"));
-        api("DELETE", "/api/v1/expenses/" + item.id + "?confirm=true")
-          .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
-          .catch(function (ex) { toast(ex.message, "error"); });
+        ConfirmDialog.open({
+          message: T["expenses.delete_warn"] || "confirm delete?",
+          onConfirm: function () {
+            api("DELETE", "/api/v1/expenses/" + item.id + "?confirm=true")
+              .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
+              .catch(function (ex) { toast(ex.message, "error"); });
+          }
+        });
       });
     });
 
@@ -842,10 +921,14 @@
       btn.addEventListener("click", function () {
         var item = JSON.parse(btn.getAttribute("data-payload"));
         var msg = (T["cards.delete_warn"] || "confirm delete?").replace("{n}", item.usage_count || 0);
-        if (!window.confirm(msg)) return;
-        api("DELETE", "/api/v1/cards/" + item.id + "?confirm=true")
-          .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
-          .catch(function (ex) { toast(ex.message, "error"); });
+        ConfirmDialog.open({
+          message: msg,
+          onConfirm: function () {
+            api("DELETE", "/api/v1/cards/" + item.id + "?confirm=true")
+              .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
+              .catch(function (ex) { toast(ex.message, "error"); });
+          }
+        });
       });
     });
 
@@ -890,11 +973,16 @@
     });
     $all('[data-action="trash-purge"]').forEach(function (btn) {
       btn.addEventListener("click", function () {
-        if (!window.confirm(T["trash.purge_warn"] || "purge?")) return;
-        var url = "/api/v1/trash/" + btn.getAttribute("data-entity") + "/" + btn.getAttribute("data-id") + "?confirm=true";
-        api("DELETE", url)
-          .then(function () { toast(T["js.purged"] || "purged", "success"); window.location.reload(); })
-          .catch(function (ex) { toast(ex.message, "error"); });
+        ConfirmDialog.open({
+          message: T["trash.purge_warn"] || "purge?",
+          confirmText: T["trash.purge"] || T["confirm.ok"] || "确认",
+          onConfirm: function () {
+            var url = "/api/v1/trash/" + btn.getAttribute("data-entity") + "/" + btn.getAttribute("data-id") + "?confirm=true";
+            api("DELETE", url)
+              .then(function () { toast(T["js.purged"] || "purged", "success"); window.location.reload(); })
+              .catch(function (ex) { toast(ex.message, "error"); });
+          }
+        });
       });
     });
   }
@@ -968,24 +1056,40 @@
     });
 
     var scheduleForm = $("#backup-schedule-form");
-    if (scheduleForm) scheduleForm.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var saveBtn = $("#backup-schedule-save");
-      if (saveBtn) saveBtn.disabled = true;
-      api("PUT", "/api/v1/settings", {
-        backup_schedule_enabled: !!$("#backup-schedule-enabled").checked,
-        backup_interval_hours: parseInt($("#backup-interval-hours").value, 10),
-        backup_cleanup_enabled: !!$("#backup-cleanup-enabled").checked,
-        backup_cleanup_interval_days: parseInt($("#backup-cleanup-interval-days").value, 10),
-        backup_retention_days: parseInt($("#backup-retention-days").value, 10)
-      }).then(function () {
-        toast(T["js.saved"], "success");
-        window.location.reload();
-      }).catch(function (ex) {
-        toast(T["js.save_failed"] + "：" + ex.message, "error");
-        if (saveBtn) saveBtn.disabled = false;
+    if (scheduleForm) {
+      var modeSelect = $("#backup-schedule-mode");
+      var syncScheduleMode = function () {
+        var daily = modeSelect.value === "daily";
+        var intervalField = $("#backup-interval-field");
+        var dailyField = $("#backup-daily-field");
+        if (intervalField) intervalField.hidden = daily;
+        if (dailyField) dailyField.hidden = !daily;
+        $all(".backup-mode-hint", scheduleForm).forEach(function (hint) {
+          hint.hidden = hint.getAttribute("data-mode-hint") !== modeSelect.value;
+        });
+      };
+      if (modeSelect) modeSelect.addEventListener("change", syncScheduleMode);
+      scheduleForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var saveBtn = $("#backup-schedule-save");
+        if (saveBtn) saveBtn.disabled = true;
+        api("PUT", "/api/v1/settings", {
+          backup_schedule_enabled: !!$("#backup-schedule-enabled").checked,
+          backup_schedule_mode: modeSelect ? modeSelect.value : "interval",
+          backup_interval_hours: parseInt($("#backup-interval-hours").value, 10),
+          backup_daily_time: ($("#backup-daily-time") && $("#backup-daily-time").value) || "03:00",
+          backup_cleanup_enabled: !!$("#backup-cleanup-enabled").checked,
+          backup_cleanup_interval_days: parseInt($("#backup-cleanup-interval-days").value, 10),
+          backup_retention_days: parseInt($("#backup-retention-days").value, 10)
+        }).then(function () {
+          toast(T["js.saved"], "success");
+          window.location.reload();
+        }).catch(function (ex) {
+          toast(T["js.save_failed"] + "：" + ex.message, "error");
+          if (saveBtn) saveBtn.disabled = false;
+        });
       });
-    });
+    }
 
     var deleteBackdrop = $("#backup-delete-backdrop");
     var deleteAck = $("#backup-delete-confirm");
@@ -1094,19 +1198,29 @@
     $all('[data-action="revoke-token"]').forEach(function (btn) {
       btn.addEventListener("click", function () {
         var item = JSON.parse(btn.getAttribute("data-payload"));
-        api("POST", "/api/v1/tokens/" + item.id + "/revoke")
-          .then(function () { toast(T["js.revoked"] || "revoked", "success"); window.location.reload(); })
-          .catch(function (ex) { toast(ex.message, "error"); });
+        ConfirmDialog.open({
+          message: (T["accounts.token_revoke_warn"] || "revoke?").replace("{name}", item.name),
+          confirmText: T["accounts.token_revoke"] || "吊销",
+          onConfirm: function () {
+            api("POST", "/api/v1/tokens/" + item.id + "/revoke")
+              .then(function () { toast(T["js.revoked"] || "revoked", "success"); window.location.reload(); })
+              .catch(function (ex) { toast(ex.message, "error"); });
+          }
+        });
       });
     });
     $all('[data-action="delete-token"]').forEach(function (btn) {
       btn.addEventListener("click", function () {
         var item = JSON.parse(btn.getAttribute("data-payload"));
         var msg = (T["accounts.token_delete_warn"] || "confirm delete?").replace("{name}", item.name);
-        if (!window.confirm(msg)) return;
-        api("DELETE", "/api/v1/tokens/" + item.id + "?confirm=true")
-          .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
-          .catch(function (ex) { toast(ex.message, "error"); });
+        ConfirmDialog.open({
+          message: msg,
+          onConfirm: function () {
+            api("DELETE", "/api/v1/tokens/" + item.id + "?confirm=true")
+              .then(function () { toast(T["js.deleted"] || "deleted", "success"); window.location.reload(); })
+              .catch(function (ex) { toast(ex.message, "error"); });
+          }
+        });
       });
     });
     var logoutOthers = $('[data-action="logout-others"]');
@@ -1178,13 +1292,15 @@
     var confirmBtn = $("#upgrade-confirm-btn");
     var confirmErr = $("#upgrade-confirm-err");
 
-    function openUpgradeConfirm(version) {
+    function openUpgradeConfirm(version, sourceDeployed) {
       if (!confirmBackdrop) return;
       var title = $("#upgrade-confirm-title");
       if (title) {
         title.textContent = (T["settings.upgrade_confirm_title"] || "确认升级到 v{version}？")
           .replace("{version}", version || "");
       }
+      var gitWarn = $("#upgrade-git-warn");
+      if (gitWarn) gitWarn.hidden = !sourceDeployed;
       if (confirmErr) { confirmErr.hidden = true; confirmErr.textContent = ""; }
       if (confirmBtn) {
         confirmBtn.disabled = false;
@@ -1245,7 +1361,7 @@
             upgradeBtn.id = "upgrade-start-btn";
             upgradeBtn.className = "btn small primary";
             upgradeBtn.textContent = T["settings.upgrade_btn"] || "立即升级";
-            upgradeBtn.addEventListener("click", function () { openUpgradeConfirm(data.latest); });
+            upgradeBtn.addEventListener("click", function () { openUpgradeConfirm(data.latest, data.source_deployed); });
             out.appendChild(document.createTextNode(" "));
             out.appendChild(upgradeBtn);
           } else {
@@ -1346,6 +1462,13 @@
       if (data.status === "succeeded") { showDone(data); return; }
       if (data.status === "failed") { showFailed(data.error); return; }
       setProgress(data.progress, data.stage || "preparing", false);
+      // 下载阶段显示实时字节进度（无总长的更新源只显示已下载量）。
+      if (data.stage === "downloading" && stageEl && data.downloaded_bytes != null) {
+        var doneKb = Math.round((data.downloaded_bytes || 0) / 1024);
+        var totalKb = data.total_bytes ? Math.round(data.total_bytes / 1024) + " KB" : "…";
+        stageEl.textContent = (T["upgrade.download_progress"] || "downloading {done} KB / {total}")
+          .replace("{done}", String(doneKb)).replace("{total}", totalKb);
+      }
     }
     function schedule(ms) {
       if (finished) return;
@@ -1782,10 +1905,17 @@
     }
 
     var pickerSelector = 'input[type="date"], input[type="month"], input[type="time"]';
+    // 记录物理按压目标：区分真实点击输入框与 label 文字转发的合成点击。
+    var pressedInput = null;
     document.addEventListener("click", function (e) {
       var input = e.target && e.target.closest ? e.target.closest(pickerSelector) : null;
       if (!input) return;
       e.preventDefault();
+      // label 文字转发的合成点击只聚焦、不展开：面板打开时点击标签文字应保持折叠。
+      if (pressedInput !== input) {
+        try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
+        return;
+      }
       open(input);
     });
     document.addEventListener("keydown", function (e) {
@@ -1798,6 +1928,7 @@
       }
     });
     document.addEventListener("pointerdown", function (e) {
+      pressedInput = e.target && e.target.closest ? e.target.closest(pickerSelector) : null;
       if (panel.hidden) return;
       if (e.target && e.target.closest && e.target.closest(".select-panel")) return;
       if (panel.contains(e.target)) return;
@@ -1954,9 +2085,13 @@
     }
 
     // 鼠标/触控：拦截原生弹层并打开统一风格面板。
+    // 开合只由 pointerdown 决定；click 仅负责拦截原生弹层与标签转发，
+    // 否则「pointerdown 关闭 + label 转发的合成 click 重新打开」会让面板无法收起。
+    var pressedSelect = null;
     document.addEventListener("pointerdown", function (e) {
       var target = e.target;
       if (!target || !target.closest) return;
+      pressedSelect = target.closest("select") || null;
       if (panel.contains(target)) {
         var item = optionFromTarget(target);
         e.preventDefault();
@@ -1968,6 +2103,7 @@
       if (select) {
         if (select.disabled) return;
         e.preventDefault();
+        if (activeSelect === select && !panel.hidden) { close(); return; }
         open(select);
         return;
       }
@@ -1979,7 +2115,13 @@
       var select = e.target && e.target.closest ? e.target.closest("select") : null;
       if (!select || select.disabled) return;
       e.preventDefault();
-      if (activeSelect !== select) open(select);
+      // label 文字转发的合成点击（物理按压不在 select 上）只聚焦、不展开：
+      // 面板打开时点击标签文字应保持折叠而不是重新展开。
+      if (pressedSelect !== select) {
+        try { select.focus({ preventScroll: true }); } catch (err) { select.focus(); }
+        return;
+      }
+      pressedSelect = null; // 开合已在 pointerdown 中处理
     }, true);
 
     document.addEventListener("keydown", function (e) {
