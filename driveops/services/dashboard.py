@@ -9,6 +9,7 @@
 - 净入：本月到账合计 - 本月支出合计 - 本月卡成本合计。
 - 临期免佣卡：在警告窗口内到期的存活卡（默认 30 天，可通过 app_settings
   的 `card_expiry_warn_days` 覆盖）。
+- 近 N 个月净入趋势：含本月在内向前 N 个自然月的净入之和（口径同月度报表）。
 """
 
 from __future__ import annotations
@@ -21,9 +22,11 @@ from ..money import format_minor
 from ..timeutil import month_range, parse_time_str, shift_span_minutes
 from . import cards as cards_service
 from . import expenses as expenses_service
+from . import reports as reports_service
 from . import shifts as shifts_service
 
 CARD_WARN_DAYS_DEFAULT = 30
+TREND_MONTHS = 6
 
 
 def card_warn_days(conn: sqlite3.Connection) -> int:
@@ -98,6 +101,7 @@ def workbench(conn: sqlite3.Connection, cfg) -> dict:
     expiring_cards = cards_service.list_expiring(conn, today=today, warn_days=warn_days, limit=10)
 
     recent = shifts_service.list_shifts(conn, limit=5, offset=0)
+    trend = reports_service.recent_net_series(conn, cfg, TREND_MONTHS)
 
     demo_active = db.get_setting(conn, "demo_data") == "1"
 
@@ -116,6 +120,8 @@ def workbench(conn: sqlite3.Connection, cfg) -> dict:
         "expiring_cards": expiring_cards,
         "unsettled_all": unsettled_all,
         "recent_shifts": recent["items"],
+        "trend": trend,
+        "trend_months": TREND_MONTHS,
         "demo_active": demo_active,
         "currency_symbol": cfg.currency_symbol,
     }

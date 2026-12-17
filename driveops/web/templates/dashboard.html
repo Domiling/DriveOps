@@ -2,6 +2,7 @@
 {% block page_id %}dashboard{% endblock %}
 {% block page_title %}{{ t('dash.title') }}{% endblock %}
 {% block content %}
+{% from "_charts.html" import linechart %}
 {% if data.demo_active %}<div class="demo-badge">{{ t('dash.demo_badge') }}</div>{% endif %}
 
 <section class="stat-grid">
@@ -15,6 +16,13 @@
   <div class="stat-card"><div class="stat-label">{{ t('dash.month_shifts') }}</div><div class="stat-value num">{{ data.month_shifts }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('dash.month_hours') }}</div><div class="stat-value num">{{ data.month_minutes | hours }}</div></div>
 </section>
+
+{% if chart_data.trend %}
+<section class="panel">
+  <div class="panel-head">{{ t('dash.trend_title', n=data.trend_months) }}</div>
+  {{ linechart(chart_data.trend) }}
+</section>
+{% endif %}
 
 <div class="dash-columns">
   <section class="panel">

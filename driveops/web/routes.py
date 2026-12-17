@@ -17,6 +17,7 @@ from ..config import Config
 from ..errors import ApiError
 from ..services import auditlog, card_types as card_types_svc, discount_tiers as discount_tiers_svc
 from ..services import cards, dashboard, expenses, expense_categories, orders, platforms, reports, settings, shifts, tokens, trash, users
+from . import charts
 from .templates import render
 from ..api.deps import get_current_user, get_db
 
@@ -67,6 +68,7 @@ def dashboard_page(
         request, "dashboard.html",
         page_id="dashboard", title="dash.title", user=user,
         data=data,
+        chart_data={"trend": charts.trend_chart(data["trend"], cfg.currency_symbol)},
         today_text=today.strftime("%Y-%m-%d %a"),
     )
 
@@ -277,6 +279,7 @@ def reports_page(
     tab: str = Query(default="monthly", pattern="^(monthly|yearly|efficiency)$"),
     month: str | None = Query(default=None),
     year: int | None = Query(default=None),
+    metric: str | None = Query(default=None, max_length=32),
 ):
     redirect = _require_login(user)
     if redirect:
@@ -308,6 +311,14 @@ def reports_page(
 
     # 年份选择器：数据中出现过的年份加上当前年份，新在前。
     year_options = sorted(set(reports.available_years(conn)) | {str(year_value)}, reverse=True)
+    # 各页签图表视图模型；指标参数非法或缺省时回退默认指标。
+    metric_key = charts.resolve_metric(tab, metric)
+    if tab == "monthly":
+        chart_data = charts.monthly_charts(data, cfg.currency_symbol)
+    elif tab == "yearly":
+        chart_data = {"yearly": charts.yearly_chart(data, metric_key, cfg.currency_symbol)}
+    else:
+        chart_data = {"efficiency": charts.efficiency_chart(data, metric_key)}
 
     return render(
         request, "reports.html",
@@ -315,6 +326,9 @@ def reports_page(
         tab=tab, month_value=month_value, year_value=year_value,
         year_options=year_options,
         data=data,
+        chart_data=chart_data,
+        metric=metric_key,
+        metric_options=charts.metric_options(tab),
         currency_symbol=cfg.currency_symbol,
         today_text=today.strftime("%Y-%m-%d %a"),
     )

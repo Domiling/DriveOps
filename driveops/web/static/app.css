@@ -137,6 +137,25 @@ label.check input { margin-top: 2px; }
 .tab.active { background: var(--primary); color: #fff; font-weight: 600; }
 .table tfoot td { border-top: 2px solid var(--border); border-bottom: none; background: #fafbfc; }
 
+/* ---------- server-rendered SVG charts ---------- */
+.chart-block { max-width: 600px; margin: 4px 0 14px; min-width: 0; }
+.chart-caption { color: var(--muted); font-size: 12.5px; margin-bottom: 4px; }
+.chart-scroll { overflow-x: auto; width: 100%; }
+.chart-svg { display: block; width: 100%; min-width: 520px; max-width: 600px; height: auto; }
+.chart-label, .chart-value { fill: var(--text); font-size: 13px; }
+.chart-value { font-variant-numeric: tabular-nums; }
+.chart-track { fill: #eef2f7; }
+.chart-bar { fill: var(--primary); }
+.chart-row:hover .chart-bar, .chart-col:hover .chart-bar { fill: var(--primary-dark); }
+.chart-bar.neg { fill: var(--danger); }
+.chart-col:hover .chart-bar.neg { fill: #b91c1c; }
+.chart-axis { stroke: #cbd5e1; stroke-width: 1; }
+.chart-axis-label { fill: var(--muted); font-size: 12px; }
+.chart-line { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-dot { fill: var(--primary); stroke: #fff; stroke-width: 1.5; }
+.chart-point:hover .chart-dot { fill: var(--primary-dark); }
+.metric-links { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+
 /* ---------- whole-shift batch entry drawer ---------- */
 .batch-rows { display: flex; flex-direction: column; gap: 10px; }
 .batch-row {

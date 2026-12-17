@@ -31,9 +31,10 @@ def test_compare_versions():
 
 
 def test_check_finds_new_version(monkeypatch, tmp_path):
+    # 用足够高的版本号，避免当前版本升级后测试失配
     monkeypatch.setattr(updates, "fetch_latest_release", lambda url, **kw: {
-        "tag_name": "v0.5.0",
-        "html_url": "https://github.com/example/driveops/releases/tag/v0.5.0",
+        "tag_name": "v99.0.0",
+        "html_url": "https://github.com/example/driveops/releases/tag/v99.0.0",
         "published_at": "2026-12-20T00:00:00Z",
     })
     cfg = Config(data_dir=tmp_path / "data").finalize()
@@ -41,7 +42,7 @@ def test_check_finds_new_version(monkeypatch, tmp_path):
     assert data["checked"] is True
     assert data["disabled"] is False
     assert data["update_available"] is True
-    assert data["latest"] == "0.5.0"
+    assert data["latest"] == "99.0.0"
     assert data["current"] == __version__
     assert data["release_url"].startswith("https://")
 

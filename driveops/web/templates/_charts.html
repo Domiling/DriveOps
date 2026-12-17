@@ -1,0 +1,68 @@
+{# 服务端渲染内联 SVG 图表宏：无外部资源、无 JS 依赖，数值与标签来自视图模型。 #}
+{% macro hbar(chart) %}
+{% if chart %}
+<div class="chart-block">
+  <div class="chart-caption">{{ chart.caption }}</div>
+  <div class="chart-scroll">
+    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}">
+      {% for row in chart.rows %}
+      <g class="chart-row">
+        <title>{{ row.title }}</title>
+        <text class="chart-label" x="{{ chart.label_x }}" y="{{ row.text_y }}" text-anchor="end">{{ row.label }}</text>
+        <rect class="chart-track" x="{{ chart.bar_x }}" y="{{ row.bar_y }}" width="{{ chart.track_width }}" height="{{ chart.bar_height }}" rx="4"></rect>
+        <rect class="chart-bar" x="{{ chart.bar_x }}" y="{{ row.bar_y }}" width="{{ row.bar_w }}" height="{{ chart.bar_height }}" rx="4"></rect>
+        <text class="chart-value" x="{{ chart.value_x }}" y="{{ row.text_y }}" text-anchor="end">{{ row.display }}</text>
+      </g>
+      {% endfor %}
+    </svg>
+  </div>
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro vbar(chart) %}
+{% if chart %}
+<div class="chart-block">
+  <div class="chart-caption">{{ chart.caption }}</div>
+  <div class="chart-scroll">
+    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}">
+      <line class="chart-axis" x1="{{ chart.plot_left }}" y1="{{ chart.zero_y }}" x2="{{ chart.plot_right }}" y2="{{ chart.zero_y }}"></line>
+      {% for row in chart.rows %}
+      <g class="chart-col">
+        <title>{{ row.title }}</title>
+        <rect class="chart-bar{{ ' neg' if row.negative }}" x="{{ row.x }}" y="{{ row.y }}" width="{{ row.width }}" height="{{ row.height }}" rx="3"></rect>
+      </g>
+      {% endfor %}
+      {% for mark in chart.x_labels %}
+      <text class="chart-axis-label" x="{{ mark.x }}" y="{{ chart.label_y }}" text-anchor="middle">{{ mark.label }}</text>
+      {% endfor %}
+    </svg>
+  </div>
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro linechart(chart) %}
+{% if chart %}
+<div class="chart-block">
+  {% if chart.caption %}<div class="chart-caption">{{ chart.caption }}</div>{% endif %}
+  <div class="chart-scroll">
+    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}">
+      <line class="chart-axis" x1="{{ chart.plot_left }}" y1="{{ chart.zero_y }}" x2="{{ chart.plot_right }}" y2="{{ chart.zero_y }}"></line>
+      {% for d in chart.paths %}
+      <path class="chart-line" d="{{ d }}"></path>
+      {% endfor %}
+      {% for point in chart.points %}
+      <g class="chart-point">
+        <title>{{ point.title }}</title>
+        <circle class="chart-dot" cx="{{ point.x }}" cy="{{ point.y }}" r="4"></circle>
+      </g>
+      {% endfor %}
+      {% for mark in chart.x_labels %}
+      <text class="chart-axis-label" x="{{ mark.x }}" y="{{ chart.label_y }}" text-anchor="middle">{{ mark.label }}</text>
+      {% endfor %}
+    </svg>
+  </div>
+</div>
+{% endif %}
+{% endmacro %}

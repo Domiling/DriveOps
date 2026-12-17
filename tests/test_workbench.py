@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from driveops import db
+from driveops.services import reports as reports_service
 from driveops.services.dashboard import workbench
 from driveops.services.demo import seed_demo_data
 from tests.conftest import (make_expense, make_expense_category, make_card, make_order,
@@ -134,6 +135,34 @@ def test_demo_seed_and_refusal(client, cfg, authed):
         conn.close()
 
 
+def test_workbench_trend_series_and_cross_year(client, cfg, authed):
+    """近 N 个月净入趋势：含本月向前 N 个自然月，跨年自动回退。"""
+    assert reports_service._recent_month_points(date(2026, 2, 15), 6) == [
+        (2025, 9), (2025, 10), (2025, 11), (2025, 12), (2026, 1), (2026, 2),
+    ]
+    assert reports_service._recent_month_points(date(2026, 2, 15), 0) == []
+
+    platform = make_platform(client, authed)
+    today = cfg.today_local()
+    make_shift(client, authed, today.isoformat())
+    make_order(client, authed, today.isoformat(), platform["id"], received_amount="80.00")
+    category = make_expense_category(client, authed)
+    make_expense(client, authed, category["id"], today.isoformat(), amount="18.50")
+    # 上一个月的一笔支出进入趋势的倒数第二个点
+    prev_month_day = (today.replace(day=1) - timedelta(days=1)).isoformat()
+    make_expense(client, authed, category["id"], prev_month_day, amount="10.00")
+
+    data = workbench(db.connect(cfg), cfg)
+    assert data["trend_months"] == 6
+    months = [row["month"] for row in data["trend"]]
+    assert len(months) == 6
+    assert months == sorted(months)
+    assert months[-1] == today.strftime("%Y-%m")
+    assert data["trend"][-1]["net"] == data["month_net"] == "61.50"
+    assert data["trend"][-2]["net"] == "-10.00"
+    assert all(row["net"] == "0.00" for row in data["trend"][:-2])
+
+
 def test_workbench_on_empty_database(client, cfg, authed):
     data = workbench(db.connect(cfg), cfg)
     assert data["month_orders"] == 0
@@ -143,3 +172,5 @@ def test_workbench_on_empty_database(client, cfg, authed):
     assert data["month_net"] == "0.00"
     assert data["expiring_cards"] == []
     assert data["recent_shifts"] == []
+    assert len(data["trend"]) == 6
+    assert all(row["net"] == "0.00" for row in data["trend"])

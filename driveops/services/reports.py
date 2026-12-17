@@ -348,6 +348,43 @@ def efficiency(conn: sqlite3.Connection, cfg, year: object) -> dict:
     return {"year": str(year), "months": months, "totals": totals}
 
 
+def _recent_month_points(today: date, months: int) -> list[tuple[int, int]]:
+    """含 today 所在月份在内的最近 months 个自然月（旧 -> 新）。"""
+    if months < 1:
+        return []
+    year, mon = today.year, today.month
+    points: list[tuple[int, int]] = []
+    for _ in range(months):
+        points.append((year, mon))
+        mon -= 1
+        if mon == 0:
+            mon = 12
+            year -= 1
+    points.reverse()
+    return points
+
+
+def recent_net_series(conn: sqlite3.Connection, cfg, months: int) -> list[dict]:
+    """工作台迷你趋势：最近 months 个自然月的净入（旧 -> 新，含本月）。
+
+    口径与月度报表一致：订单按班次出门日期、支出按发生日期、卡成本按购买
+    日期归月；净入 = 到账 − 支出 − 卡成本；跨年时自动回退到上一年。
+    """
+    decimals = cfg.currency_decimals
+    series: list[dict] = []
+    for year, mon in _recent_month_points(cfg.today_local(), months):
+        date_from, date_to = month_range(date(year, mon, 1))
+        orders = _order_totals(conn, date_from, date_to)
+        expense_minor = expenses_service.sum_range(conn, date_from, date_to)
+        card_cost_minor = _card_cost(conn, date_from, date_to)
+        net_minor = orders["received_minor"] - expense_minor - card_cost_minor
+        series.append({
+            "month": f"{year:04d}-{mon:02d}",
+            "net": format_minor(net_minor, decimals),
+        })
+    return series
+
+
 def available_years(conn: sqlite3.Connection) -> list[str]:
     """实际出现在班次或支出数据中的年份，从新到旧。"""
     rows = db.rows(
