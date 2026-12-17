@@ -63,6 +63,27 @@ EFFICIENCY_METRICS: tuple[tuple[str, str], ...] = (
 # 效率指标中带货币符号前缀的项（其余为单量/分钟等纯数字）。
 _EFFICIENCY_CURRENCY_METRICS = {"hourly", "received_per_order"}
 
+# ---------- 环形图（饼图）分类色板 ----------
+#
+# 8 色循环：SVG 扇区用类名 chart-slice-{i} 取 CSS 变量（随明暗主题切换），
+# 内联 stroke 十六进制仅作样式表未加载时的兜底；HTML 图例色块的配色
+# 完全走 CSS（见 app.css 的 .legend-swatch 规则），不写内联颜色。
+_SLICE_COUNT = 8
+_SLICE_FALLBACKS = (
+    "#2563eb", "#0891b2", "#059669", "#d97706",
+    "#dc2626", "#7c3aed", "#db2777", "#64748b",
+)
+
+
+def slice_color_class(index: int) -> str:
+    """按序号取环形图/图例的分类色类名（8 色循环）。"""
+    return f"chart-slice-{index % _SLICE_COUNT}"
+
+
+def slice_fallback(index: int) -> str:
+    """与 slice_color_class 对应的内联兜底色。"""
+    return _SLICE_FALLBACKS[index % _SLICE_COUNT]
+
 
 def _num(value: Decimal) -> str:
     """把 Decimal 坐标/宽度格式化为紧凑的十进制字符串。"""
@@ -553,6 +574,72 @@ def _last_label(
 # ---------- 适配器与指标切换 ----------
 
 
+def donut(
+    items: list[dict],
+    *,
+    aria_label: str,
+    center_value: str,
+    center_label: str,
+    legend: list[dict] | None = None,
+    gradient_id: str = "chart-donut",
+) -> dict | None:
+    """环形图（饼图）视图模型：stroke-dasharray 扇区，纯 Decimal 几何。
+
+    每个元素需包含 ``label``、``value``（数值，字符串或 Decimal）、
+    ``title``（扇区悬浮提示与无障碍文本）。value ≤ 0 的项不参与分环；
+    无正数项或空列表返回 None，由模板显示空状态。扇区颜色通过
+    ``chart-slice-{i}`` 类名走 CSS 变量（随主题切换），``fallback`` 为
+    样式表未加载时的内联兜底色。
+    """
+    if not items:
+        return None
+    rows: list[tuple[dict, Decimal]] = []
+    for item in items:
+        value = _decimal(item["value"])
+        if value > 0:
+            rows.append((item, value))
+    if not rows:
+        return None
+    total = sum(value for _, value in rows)
+
+    size = Decimal(180)
+    center = size / Decimal(2)
+    radius = Decimal(70)
+    ring = Decimal(26)
+    circumference = Decimal("3.141592653589793") * radius * Decimal(2)
+
+    slices: list[dict] = []
+    cumulative = Decimal(0)
+    for index, (item, value) in enumerate(rows):
+        dash = value / total * circumference
+        pct = (value / total * Decimal(100)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        slices.append({
+            "title": item["title"],
+            "class": slice_color_class(index),
+            "fallback": slice_fallback(index),
+            "dash": _num(dash),
+            "gap": _num(circumference - dash),
+            "offset": _num(-cumulative),
+            "percent": _format_number(pct, 1) + "%",
+        })
+        cumulative += dash
+
+    return {
+        "aria_label": aria_label,
+        "gradient_id": gradient_id,
+        "size": _num(size),
+        "center": _num(center),
+        "center_value_y": _num(center),
+        "center_label_y": _num(center + Decimal(18)),
+        "radius": _num(radius),
+        "ring": _num(ring),
+        "center_value": center_value,
+        "center_label": center_label,
+        "slices": slices,
+        "legend": legend or [],
+    }
+
+
 def metric_specs(tab: str) -> tuple[tuple[str, str], ...]:
     """返回页签支持的指标定义；无指标切换的页签返回空元组。"""
     if tab == "yearly":
@@ -577,30 +664,105 @@ def metric_options(tab: str) -> list[tuple[str, str]]:
 
 
 def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
-    """月度结算页的图表视图模型：按平台到账、支出按分类金额。"""
-    platform_items = []
-    for row in data.get("by_platform", []):
+    """月度数据看板的图表视图模型。
+
+    平台到账与支出分类用环形图 + 图例（含占比、扣费与单均到账），
+    接单时段分布用 24 档纵向柱状图（横轴每 3 小时一个刻度），班次
+    时薪分布保留横向条形图。数值优先取整数最小单位，仅有带千分位
+    的格式化字符串（旧数据形状）时回退解析。
+    """
+    platform_rows = data.get("by_platform") or []
+    received_total = sum(
+        _value_decimal(row, "received", "received_minor", decimals)
+        for row in platform_rows
+    ) if platform_rows else Decimal(0)
+
+    # 环形图只收正数项；图例与扇区共用同一套序号配色。
+    donut_items = []
+    legend = []
+    for row in platform_rows:
+        value = _value_decimal(row, "received", "received_minor", decimals)
+        if value <= 0:
+            continue
         display = f"{currency_symbol}{row['received']}"
-        platform_items.append({
+        per_order = row.get("received_per_order") or "—"
+        deduction_text = row.get("deduction") or "0.00"
+        donut_items.append({
             "label": row["platform_name"],
-            "value": _value_decimal(row, "received", "received_minor", decimals),
-            "display": display,
-            "title": i18n.t("reports.chart_row_title", label=row["platform_name"], value=display),
+            "value": value,
+            "title": i18n.t(
+                "reports.chart_platform_slice_title",
+                label=row["platform_name"], value=display,
+            ),
+        })
+        legend.append({
+            "name": row["platform_name"],
+            "color_class": slice_color_class(len(legend)),
+            "main": row["received"],
+            "main_prefix": currency_symbol,
+            "percent": _percent_text(value, received_total),
+            "meta": i18n.t(
+                "reports.legend_platform_meta",
+                n=row.get("order_count") or 0, deduction=deduction_text, per_order=per_order,
+            ),
         })
 
+    category_rows = data.get("by_category") or []
+    expense_total = sum(
+        _value_decimal(row, "amount", "amount_minor", decimals)
+        for row in category_rows
+    ) if category_rows else Decimal(0)
     category_items = []
-    for row in data.get("by_category", []):
+    category_legend = []
+    for row in category_rows:
+        value = _value_decimal(row, "amount", "amount_minor", decimals)
+        if value <= 0:
+            continue
         label = row["category_name"] or "—"
         display = f"{currency_symbol}{row['amount']}"
         category_items.append({
             "label": label,
-            "value": _value_decimal(row, "amount", "amount_minor", decimals),
-            "display": display,
+            "value": value,
             "title": i18n.t("reports.chart_row_title", label=label, value=display),
         })
+        category_legend.append({
+            "name": label,
+            "color_class": slice_color_class(len(category_legend)),
+            "main": row["amount"],
+            "main_prefix": currency_symbol,
+            "percent": _percent_text(value, expense_total),
+            "meta": i18n.t("reports.legend_category_meta", n=row.get("expense_count") or 0),
+        })
 
-    platform_caption = i18n.t("reports.chart_by_platform")
-    category_caption = i18n.t("reports.chart_by_category")
+    received_caption = i18n.t("reports.chart_platform_received")
+    category_caption = i18n.t("reports.chart_category_amount")
+
+    # 接单时段分布：24 档纵向柱状图，横轴每 3 小时一个刻度；
+    # 空档保留占位（值为 0，不出柱），悬浮提示说明无订单。
+    hours_items = []
+    for row in data.get("hours") or []:
+        hour_text = row["hour"]
+        received_display = f"{currency_symbol}{row['received']}"
+        if row["order_count"]:
+            title = i18n.t(
+                "reports.chart_hour_title",
+                h=hour_text, received=received_display,
+                n=row["order_count"], per_order=row["received_per_order"] or "—",
+            )
+        else:
+            title = i18n.t("reports.chart_hour_idle", h=hour_text)
+        hours_items.append({
+            "label": hour_text if int(hour_text) % 3 == 0 else "",
+            "value": Decimal(int(row["received_minor"])).scaleb(-decimals),
+            "title": title,
+        })
+    hours_chart = vertical_bars(
+        hours_items,
+        caption="",
+        aria_label=i18n.t("reports.hours_title"),
+        axis_prefix=currency_symbol,
+        gradient_id="chart-vbar-hours",
+    )
 
     # 班次时薪分布：只有存在可计算时薪的班次时才出图。
     band_rows = (data.get("hourly_bands") or {}).get("bands") or []
@@ -617,18 +779,23 @@ def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
     band_caption = i18n.t("reports.chart_hourly_bands")
 
     return {
-        "platform": horizontal_bars(
-            platform_items,
-            caption=platform_caption,
-            aria_label=platform_caption,
-            gradient_id="chart-hbar-platform",
+        "platform_donut": donut(
+            donut_items,
+            aria_label=received_caption,
+            center_value=f"{currency_symbol}{_center_total(received_total)}",
+            center_label=i18n.t("reports.donut_total_received"),
+            legend=legend,
         ),
-        "category": horizontal_bars(
+        "platform_legend": legend,
+        "category_donut": donut(
             category_items,
-            caption=category_caption,
             aria_label=category_caption,
-            gradient_id="chart-hbar-category",
+            center_value=f"{currency_symbol}{_center_total(expense_total)}",
+            center_label=i18n.t("reports.donut_total_expense"),
+            legend=category_legend,
         ),
+        "category_legend": category_legend,
+        "hours": hours_chart,
         "hourly_bands": horizontal_bars(
             band_items,
             caption=band_caption,
@@ -636,6 +803,20 @@ def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
             gradient_id="chart-hbar-hourly-bands",
         ),
     }
+
+
+def _center_total(total: Decimal) -> str:
+    """环形图中心总额文本：带千分位、固定两位小数。"""
+    quantized = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return _group_digits(format(quantized, "f"))
+
+
+def _percent_text(part: Decimal, total: Decimal) -> str:
+    """图例占比文本：part ÷ total × 100，保留 1 位小数。"""
+    if total <= 0:
+        return "0%"
+    pct = (part / total * Decimal(100)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return _format_number(pct, 1) + "%"
 
 
 def yearly_chart(data: dict, metric: str, currency_symbol: str, decimals: int = 2) -> dict | None:

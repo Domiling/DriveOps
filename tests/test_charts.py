@@ -85,28 +85,65 @@ def test_truncate_label_by_display_width():
 def test_monthly_charts_adapter():
     data = {
         "by_platform": [
-            {"platform_name": "平台A", "received": "45.00"},
-            {"platform_name": "平台B", "received": "30.00"},
+            {"platform_name": "平台A", "received": "45.00", "received_minor": 4500,
+             "order_count": 2, "deduction": "5.00", "deduction_minor": 500,
+             "received_per_order": "22.50"},
+            {"platform_name": "平台B", "received": "30.00", "received_minor": 3000,
+             "order_count": 1, "deduction": "0.00", "deduction_minor": 0,
+             "received_per_order": "30.00"},
         ],
         "by_category": [
-            {"category_name": "油费", "amount": "100.00"},
-            {"category_name": "", "amount": "25.50"},
+            {"category_name": "油费", "amount": "100.00", "amount_minor": 10000, "expense_count": 2},
+            {"category_name": "", "amount": "25.50", "amount_minor": 2550, "expense_count": 1},
+        ],
+        "hours": [
+            {"hour": "00", "order_count": 0, "received": "0.00", "received_minor": 0, "received_per_order": None},
+            {"hour": "01", "order_count": 1, "received": "10.00", "received_minor": 1000, "received_per_order": "10.00"},
         ],
     }
     result = charts.monthly_charts(data, "¥")
-    platform = result["platform"]
-    category = result["category"]
-    assert platform["caption"] == "按平台到账金额"
-    assert platform["aria_label"] == "按平台到账金额"
-    assert [r["display"] for r in platform["rows"]] == ["¥45.00", "¥30.00"]
-    assert [r["bar_w"] for r in platform["rows"]] == ["300", "200"]
-    assert category["caption"] == "支出按分类金额"
-    assert category["rows"][1]["label"] == "—"
-    assert category["rows"][1]["display"] == "¥25.50"
-    assert category["rows"][0]["title"] == "油费：¥100.00"
+    platform_donut = result["platform_donut"]
+    assert platform_donut["aria_label"] == "按平台到账构成"
+    assert platform_donut["center_value"] == "¥75.00"
+    assert platform_donut["center_label"] == "月度到账"
+    # 两个扇区：到账 45/75 = 60.0%、30/75 = 40.0%；配色按序号循环
+    slices = platform_donut["slices"]
+    assert [s["percent"] for s in slices] == ["60%", "40%"]
+    assert [s["class"] for s in slices] == ["chart-slice-0", "chart-slice-1"]
+    # 扇区弧长与占比自洽：各扇区 dash 占整圈比例等于其占比
+    # 图例与扇区同序同色，含扣费与单均到账
+    legend = platform_donut["legend"]
+    assert [r["name"] for r in legend] == ["平台A", "平台B"]
+    assert [r["color_class"] for r in legend] == ["chart-slice-0", "chart-slice-1"]
+    assert [r["percent"] for r in legend] == ["60%", "40%"]
+    assert legend[0]["main"] == "45.00"
+    assert legend[0]["main_prefix"] == "¥"
+    assert legend[0]["meta"] == "2 单 · 扣费 5.00 · 单均 22.50"
+    assert legend[1]["meta"] == "1 单 · 扣费 0.00 · 单均 30.00"
 
-    empty = charts.monthly_charts({"by_platform": [], "by_category": []}, "¥")
-    assert empty == {"platform": None, "category": None, "hourly_bands": None}
+    category_donut = result["category_donut"]
+    assert category_donut["center_value"] == "¥125.50"
+    assert category_donut["center_label"] == "月度支出"
+    cat_slices = category_donut["slices"]
+    assert len(cat_slices) == 2
+    # 无名分类显示占位符
+    assert category_donut["legend"][1]["name"] == "—"
+    assert category_donut["legend"][1]["meta"] == "1 笔"
+
+    # 时段分布：24 档纵向柱状图，横轴每 3 小时一个刻度
+    hours_chart = result["hours"]
+    assert hours_chart is not None
+    assert [mark["label"] for mark in hours_chart["x_labels"]] == ["00", ""]
+    assert hours_chart["rows"][0]["height"] == "0"   # 00 时无订单不出柱
+    assert Decimal(hours_chart["rows"][1]["height"]) > 0
+    assert "无订单" in hours_chart["rows"][0]["title"]
+
+    empty = charts.monthly_charts({"by_platform": [], "by_category": [], "hours": []}, "¥")
+    assert empty == {
+        "platform_donut": None, "platform_legend": [],
+        "category_donut": None, "category_legend": [],
+        "hours": None, "hourly_bands": None,
+    }
 
 
 def test_monthly_charts_hourly_bands_adapter():
@@ -152,19 +189,25 @@ def test_monthly_page_renders_inline_svg_charts(client, cfg, authed):
     text = page.text
     assert 'class="chart-svg"' in text
     assert 'role="img"' in text
-    assert 'aria-label="按平台到账金额"' in text
-    assert 'aria-label="支出按分类金额"' in text
-    assert "按平台到账金额" in text
-    assert "支出按分类金额" in text
+    # 平台到账 / 支出分类均为环形图 + 图例
+    assert 'aria-label="按平台到账构成"' in text
+    assert 'aria-label="支出构成"' in text
+    assert "按平台到账构成" in text
+    assert "支出构成" in text
+    assert "月度到账" in text
+    assert "月度支出" in text
+    assert 'class="donut-svg"' in text
+    assert 'class="chart-slice-0"' in text  # 环形图扇区配色类
+    assert "75%" in text  # 90/120 的占比
+    assert "扣费" in text and "单均" in text  # 图例含扣费与单均口径
     sym = cfg.currency_symbol
     assert f"{sym}90.00" in text
     assert f"{sym}30.00" in text
     assert f"{sym}100.00" in text
     assert 'class="chart-bar"' in text
-    # 最大值（90.00）占满 300 宽度，第二项 30/90 = 100
-    assert 'class="chart-bar" x="176" y="17" width="300"' in text
-    assert 'class="chart-bar" x="176" y="53" width="100"' in text
-    # 表格仍然保留（精确数字来源）
+    # 时段分布为纵向柱状图（24 档）
+    assert "按时段分布" in text
+    # 班次明细表格仍然保留（精确数字来源）
     assert "<table" in text
     assert "图表平台A" in text
     assert "图表油费" in text
@@ -436,20 +479,27 @@ def test_adapters_separate_numeric_values_from_comma_display():
     monthly = charts.monthly_charts(
         {
             "by_platform": [
-                {"platform_name": "平台A", "received": "2,400.00", "received_minor": 240000},
-                {"platform_name": "平台B", "received": "1,200.00", "received_minor": 120000},
+                {"platform_name": "平台A", "received": "2,400.00", "received_minor": 240000,
+                 "order_count": 2, "deduction": "0.00", "received_per_order": "1,200.00"},
+                {"platform_name": "平台B", "received": "1,200.00", "received_minor": 120000,
+                 "order_count": 1, "deduction": "0.00", "received_per_order": "1,200.00"},
             ],
             "by_category": [
-                {"category_name": "油费", "amount": "1,200.00", "amount_minor": 120000},
+                {"category_name": "油费", "amount": "1,200.00", "amount_minor": 120000,
+                 "expense_count": 1},
             ],
         },
         "¥",
     )
-    assert [r["display"] for r in monthly["platform"]["rows"]] == ["¥2,400.00", "¥1,200.00"]
-    assert [r["bar_w"] for r in monthly["platform"]["rows"]] == ["300", "150"]
-    assert monthly["category"]["rows"][0]["bar_w"] == "300"
-    assert monthly["category"]["rows"][0]["display"] == "¥1,200.00"
-    assert monthly["category"]["rows"][0]["title"] == "油费：¥1,200.00"
+    donut = monthly["platform_donut"]
+    assert donut["center_value"] == "¥3,600.00"
+    slices = donut["slices"]
+    # 到账 2400/3600 = 66.7%、1200/3600 = 33.3%，图例同序同色
+    assert [s["percent"] for s in slices] == ["66.7%", "33.3%"]
+    assert [r["percent"] for r in donut["legend"]] == ["66.7%", "33.3%"]
+    assert donut["legend"][0]["main"] == "2,400.00"
+    assert monthly["category_donut"]["legend"][0]["main"] == "1,200.00"
+    assert monthly["category_donut"]["legend"][0]["percent"] == "100%"
 
     # 仅有带千分位字符串（旧数据形状）时也必须可用
     legacy = charts.monthly_charts(
@@ -459,8 +509,12 @@ def test_adapters_separate_numeric_values_from_comma_display():
         },
         "¥",
     )
-    assert legacy["platform"]["rows"][0]["bar_w"] == "300"
-    assert legacy["category"]["rows"][0]["bar_w"] == "300"
+    legacy_platform = legacy["platform_donut"]
+    assert legacy_platform is not None
+    assert legacy_platform["center_value"] == "¥2,400.00"
+    assert legacy_platform["slices"][0]["percent"] == "100%"
+    assert legacy_platform["legend"][0]["meta"] == "0 单 · 扣费 0.00 · 单均 —"
+    assert legacy["category_donut"]["slices"][0]["percent"] == "100%"
 
     series = [
         {"month": "2025-11", "net": "2,400.00", "net_minor": 240000},
@@ -674,10 +728,11 @@ def test_rendered_charts_include_grid_area_fallback_attributes(client, cfg, auth
 
     monthly = client.get("/reports?tab=monthly&month=2026-03")
     assert monthly.status_code == 200
-    assert 'id="chart-hbar-platform"' in monthly.text
-    assert 'id="chart-hbar-category"' not in monthly.text  # 当月无支出，不渲染第二张图
-    assert 'class="chart-bar" x="176"' in monthly.text
-    assert 'fill="#2563eb"' in monthly.text
+    # 平台到账为环形图：扇区带内联兜底色与配色类，无支出分类扇区
+    assert 'class="chart-slice-0"' in monthly.text
+    assert 'fill="none" stroke="#2563eb"' in monthly.text
+    assert 'id="chart-vbar-hours"' in monthly.text
+    assert 'class="chart-slice-1"' not in monthly.text  # 单平台只有一个扇区
 
     yearly = client.get("/reports?tab=yearly&year=2026")
     assert yearly.status_code == 200

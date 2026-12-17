@@ -2,7 +2,7 @@
 {% block page_id %}reports{% endblock %}
 {% block page_title %}{{ t('reports.title') }}{% endblock %}
 {% block content %}
-{% from "_charts.html" import hbar, vbar, linechart %}
+{% from "_charts.html" import hbar, vbar, linechart, donut %}
 {% if tab == 'monthly' %}
 <div class="report-controls">
   <div class="tabs report-tabs">
@@ -63,93 +63,28 @@
   </div>
 </section>
 
-<section class="panel">
-  <div class="panel-head">{{ t('reports.by_platform') }}</div>
-  {% if data.by_platform %}
-  {{ hbar(chart_data.platform) }}
-  <div class="table-scroll">
-    <table class="table">
-      <thead>
-        <tr>
-          <th>{{ t('orders.platform') }}</th>
-          <th class="num">{{ t('reports.order_count') }}</th>
-          <th class="num">{{ t('reports.flow') }}</th>
-          <th class="num">{{ t('reports.received') }}</th>
-          <th class="num">{{ t('reports.deduction') }}</th>
-          <th class="num">{{ t('reports.rebate') }}</th>
-          <th class="num">{{ t('reports.platform_fee') }}</th>
-          <th class="num">{{ t('reports.received_per_order') }}</th>
-          <th class="num">{{ t('reports.unsettled') }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in data.by_platform %}
-        <tr>
-          <td class="strong">{{ row.platform_name }}</td>
-          <td class="num">{{ row.order_count }}</td>
-          <td class="num">{{ row.flow }}</td>
-          <td class="num">{{ row.received }}</td>
-          <td class="num">{{ row.deduction }}</td>
-          <td class="num">{{ row.rebate }}</td>
-          <td class="num">{{ row.platform_fee }}</td>
-          <td class="num">{{ row.received_per_order or '—' }}</td>
-          <td class="num">{{ row.unsettled_count or '—' }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <p class="muted">{{ t('reports.deduction_note') }}</p>
-  {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
-</section>
+<div class="dash-grid">
+  <section class="panel">
+    <div class="panel-head">{{ t('reports.by_platform') }}</div>
+    {% if chart_data.platform_donut %}
+    {{ donut(chart_data.platform_donut) }}
+    <p class="muted legend-note">{{ t('reports.deduction_note') }}</p>
+    {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
+  </section>
 
-<section class="panel">
-  <div class="panel-head">{{ t('reports.by_category') }}</div>
-  {% if data.by_category %}
-  {{ hbar(chart_data.category) }}
-  <div class="table-scroll">
-    <table class="table">
-      <thead>
-        <tr><th>{{ t('expenses.category') }}</th><th class="num">{{ t('reports.expense_count') }}</th><th class="num">{{ t('reports.expense_amount') }}</th></tr>
-      </thead>
-      <tbody>
-        {% for row in data.by_category %}
-        <tr>
-          <td class="strong">{{ row.category_name or '—' }}</td>
-          <td class="num">{{ row.expense_count }}</td>
-          <td class="num">{{ row.amount }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
-</section>
+  <section class="panel">
+    <div class="panel-head">{{ t('reports.by_category') }}</div>
+    {% if chart_data.category_donut %}
+    {{ donut(chart_data.category_donut) }}
+    {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
+  </section>
+</div>
 
 <section class="panel">
   <div class="panel-head">{{ t('reports.hours_title') }}</div>
-  <div class="table-scroll">
-    <table class="table">
-      <thead>
-        <tr>
-          <th>{{ t('reports.hour_bucket') }}</th>
-          <th class="num">{{ t('reports.order_count') }}</th>
-          <th class="num">{{ t('reports.received') }}</th>
-          <th class="num">{{ t('reports.received_per_order') }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for h in data.hours %}
-        <tr>
-          <td class="strong">{{ t('reports.hour_label', h=h.hour) }}</td>
-          <td class="num">{{ h.order_count or '—' }}</td>
-          <td class="num">{{ (currency_symbol ~ h.received) if h.order_count else '—' }}</td>
-          <td class="num">{{ h.received_per_order or '—' }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% if chart_data.hours %}
+  {{ vbar(chart_data.hours) }}
+  {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
 </section>
 
 <section class="panel">
