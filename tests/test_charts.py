@@ -7,7 +7,9 @@ from decimal import Decimal
 
 from tests.conftest import (make_card, make_expense, make_expense_category, make_order,
                             make_platform, make_shift)
+from driveops.version import __version__
 from driveops.web import charts
+from driveops.web.templates import ASSET_VERSION
 
 
 def _item(label: str, value: str, display: str, title: str | None = None) -> dict:
@@ -536,3 +538,146 @@ def test_dashboard_and_reports_render_with_large_and_negative_amounts(client, cf
     assert efficiency.status_code == 200
     assert 'class="chart-svg"' in efficiency.text
     assert 'class="chart-line"' in efficiency.text
+
+
+def test_static_assets_are_versioned_and_chart_css_has_fallbacks(client, authed):
+    page = client.get("/")
+    assert page.status_code == 200
+    assert f'/static/app.css?v={ASSET_VERSION}' in page.text
+    assert f'/static/app.js?v={ASSET_VERSION}' in page.text
+    assert ASSET_VERSION.startswith(__version__ + "-")
+
+    css = client.get(f"/static/app.css?v={ASSET_VERSION}").text
+    assert ".chart-line" in css and "fill: none" in css
+    assert ".chart-grid" in css
+    assert ".chart-last-pill" in css
+    assert "prefers-reduced-motion" in css
+
+
+def test_axis_number_formatting_is_compact_and_decimal():
+    assert charts._format_tick(Decimal("0")) == "0"
+    assert charts._format_tick(Decimal("-50")) == "-50"
+    assert charts._format_tick(Decimal("12000"), "¥") == "¥1.2万"
+    assert charts._format_tick(Decimal("200000000"), "¥") == "¥2亿"
+    assert charts._format_number(Decimal("1234.5")) == "1,234.5"
+    assert charts._format_number(Decimal("-1234.50")) == "-1,234.5"
+    assert charts._compact_label(Decimal("3550.43"), "¥") == "¥3,550"
+    assert charts._compact_label(Decimal("75.50"), "¥") == "¥75.5"
+
+
+def test_vertical_bars_axis_ticks_and_value_labels():
+    chart = charts.vertical_bars(
+        [
+            {"label": "01", "value": "2400.00", "display": "¥2,400.00", "title": "2026-01：¥2,400.00"},
+            {"label": "02", "value": "-1234.50", "display": "¥-1,234.50", "title": "2026-02：¥-1,234.50"},
+        ],
+        caption="大额",
+        aria_label="大额",
+        axis_prefix="¥",
+        gradient_id="chart-vbar-test",
+    )
+    assert chart is not None
+    assert chart["gradient_id"] == "chart-vbar-test"
+    labels = [tick["label"] for tick in chart["y_ticks"]]
+    assert labels[0].startswith("¥-")
+    assert "¥0" in labels
+    assert any(label.startswith("¥") and not label.startswith("¥-") for label in labels)
+    # 零线走 chart-axis，不重复进入虚线网格
+    assert all(tick["value"] != "0" for tick in chart["grid_ticks"])
+    assert len(chart["grid_ticks"]) == len(chart["y_ticks"]) - 1
+    assert chart["rows"][0]["value_label"] == "¥2,400"
+    assert chart["rows"][1]["value_label"] == "¥-1,235"
+    assert Decimal(chart["rows"][1]["label_y"]) > Decimal(chart["zero_y"])
+
+    # 无 display 的直接调用不绘制柱顶数值（保持向后兼容）
+    plain = charts.vertical_bars(
+        [{"label": "01", "value": "10", "title": "t"}], caption="c", aria_label="a"
+    )
+    assert plain is not None
+    assert plain["rows"][0]["value_label"] is None
+
+
+def test_line_chart_area_and_last_point_label():
+    chart = charts.line_chart(
+        [
+            {"label": "01", "value": "-40.00", "display": "¥-40.00", "title": "2026-01：¥-40.00"},
+            {"label": "02", "value": "20.00", "display": "¥20.00", "title": "2026-02：¥20.00"},
+            {"label": "03", "value": "10.00", "display": "¥10.00", "title": "2026-03：¥10.00"},
+        ],
+        caption="效率分析 · 时薪",
+        aria_label="效率分析 · 时薪",
+        axis_prefix="¥",
+    )
+    assert chart is not None
+    # 01 为负值孤立点不填充面积；02-03 同为正数连成一块渐变面积
+    assert chart["area_negative"] == []
+    assert len(chart["area_positive"]) == 1
+    assert chart["area_positive"][0].endswith("Z")
+    assert len(chart["y_ticks"]) >= 3
+    assert chart["points"][-1]["last"] is True
+    assert chart["points"][-1]["r"] == "5"
+    assert chart["points"][0]["last"] is False
+    assert chart["last_label"]["text"] == "¥10.00"
+
+    # 紧凑趋势图不显示 Y 轴刻度/网格，但保留零线与最后值胶囊
+    compact = charts.line_chart(
+        [
+            {"label": "01", "value": "10", "display": "¥10.00", "title": "t1"},
+            {"label": "02", "value": "20", "display": "¥20.00", "title": "t2"},
+        ],
+        caption="",
+        aria_label="趋势",
+        compact=True,
+        axis_prefix="¥",
+    )
+    assert compact is not None
+    assert compact["y_ticks"] == []
+    assert compact["grid_ticks"] == []
+    assert compact["last_label"]["text"] == "¥20.00"
+
+
+def test_rendered_charts_include_grid_area_fallback_attributes(client, cfg, authed):
+    platform = make_platform(client, authed, name="美化图表平台")
+    make_shift(client, authed, "2026-03-05", start="20:00", end="02:00")
+    make_order(client, authed, "2026-03-05", platform["id"],
+               accepted_time="21:00", amount="100.00", received_amount="100.00")
+    make_shift(client, authed, "2026-04-10", start="20:00", end="02:00")
+    make_order(client, authed, "2026-04-10", platform["id"],
+               accepted_time="21:00", amount="200.00", received_amount="200.00")
+
+    monthly = client.get("/reports?tab=monthly&month=2026-03")
+    assert monthly.status_code == 200
+    assert 'id="chart-hbar-platform"' in monthly.text
+    assert 'id="chart-hbar-category"' not in monthly.text  # 当月无支出，不渲染第二张图
+    assert 'class="chart-bar" x="176"' in monthly.text
+    assert 'fill="#2563eb"' in monthly.text
+
+    yearly = client.get("/reports?tab=yearly&year=2026")
+    assert yearly.status_code == 200
+    ytext = yearly.text
+    assert 'class="chart-grid"' in ytext
+    assert 'class="chart-axis-tick"' in ytext
+    assert 'class="chart-value-label"' in ytext
+    assert 'id="chart-vbar-yearly"' in ytext
+    assert 'id="chart-vbar-yearly-neg"' in ytext
+    assert 'stroke-dasharray' in client.get(f"/static/app.css?v={ASSET_VERSION}").text
+
+    efficiency = client.get("/reports?tab=efficiency&year=2026")
+    assert efficiency.status_code == 200
+    etext = efficiency.text
+    assert 'class="chart-area"' in etext
+    assert 'class="chart-dot-halo"' in etext
+    assert 'class="chart-last-pill"' in etext
+    assert 'class="chart-last-text"' in etext
+    assert 'class="chart-line" d="' in etext and 'fill="none"' in etext
+    assert 'class="chart-axis-tick"' in etext
+    assert 'id="chart-line-efficiency-area"' in etext
+    assert 'class="chart-hit"' in etext
+
+    dashboard = client.get("/")
+    assert dashboard.status_code == 200
+    assert 'class="chart-hit"' in dashboard.text
+    assert "data-auto-submit" in client.get("/reports?tab=monthly").text
+    html = client.get("/static/app.js").text
+    assert "initChartTooltips" in html and "bindAutoSubmit" in html
+    assert "data-auto-submit" in html

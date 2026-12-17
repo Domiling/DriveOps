@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 
 from . import i18n
 from .errors import ApiError
@@ -22,6 +22,30 @@ MINUTES_PER_DAY = 24 * 60
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def format_local_timestamp(value: str | None, tz: tzinfo | None = None) -> str:
+    """把数据库/API 中的 UTC ISO 时间戳转换为本地可读格式 YYYY-MM-DD HH:MM:SS。
+
+    仅用于页面展示层；API 与数据库仍保持 UTC ISO-8601 约定。空值或无法解析的
+    内容原样返回（空值返回空串），不因展示层格式化影响业务数据。
+    """
+    if not value:
+        return ""
+    text = str(value).strip()
+    if not text:
+        return ""
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    if tz is not None:
+        moment = moment.astimezone(tz)
+    else:
+        moment = moment.astimezone()
+    return moment.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def parse_date_str(value: object, field: str = "日期") -> date:

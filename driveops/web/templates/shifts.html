@@ -9,13 +9,15 @@
     <button class="btn" type="submit">{{ t('common.filter') }}</button>
     {% if date_from or date_to %}<a class="btn ghost" href="/shifts">{{ t('common.reset') }}</a>{% endif %}
   </form>
-  <div class="sort-links">
-    <span class="muted">{{ t('shifts.date') }}：</span>
-    <a class="link {{ 'active' if direction == 'desc' }}" href="{{ url_for(offset=0, direction='desc') }}">↓</a>
-    <a class="link {{ 'active' if direction == 'asc' }}" href="{{ url_for(offset=0, direction='asc') }}">↑</a>
+  <div class="toolbar-actions">
+    <div class="sort-links">
+      <span class="muted">{{ t('shifts.date') }}：</span>
+      <a class="link {{ 'active' if direction == 'desc' }}" href="{{ url_for(offset=0, direction='desc') }}">↓</a>
+      <a class="link {{ 'active' if direction == 'asc' }}" href="{{ url_for(offset=0, direction='asc') }}">↑</a>
+    </div>
+    <button class="btn" data-action="batch-entry-new">{{ t('shifts.batch') }}</button>
+    <button class="btn primary" data-open-drawer="shift-drawer" data-mode="create">{{ t('shifts.new') }}</button>
   </div>
-  <button class="btn" data-action="batch-entry-new">{{ t('shifts.batch') }}</button>
-  <button class="btn primary" data-open-drawer="shift-drawer" data-mode="create">{{ t('shifts.new') }}</button>
 </div>
 
 <div class="panel">

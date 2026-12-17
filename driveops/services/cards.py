@@ -166,21 +166,22 @@ def list_cards(
 
 
 def list_expiring(conn: sqlite3.Connection, *, today: date, warn_days: int, limit: int = 10) -> list[dict]:
-    """在 `warn_days` 内到期的卡（包含已过期但未删除的卡）。
+    """今天起 `warn_days` 天内到期的卡（含今天到期，不含已过期）。
 
-    按到期日期升序排列，最紧急的卡排在最前。
+    按到期日期升序排列，最紧急的卡排在最前；已过期卡不再占用工作台提醒。
     """
+    start = today.isoformat()
     until = (today + timedelta(days=warn_days)).isoformat()
     rows = db.rows(
         conn.execute(
             f"""
             SELECT c.id, c.expires_date, p.name AS platform_name, ct.name AS card_type_name
             {_BASE_FROM}
-            WHERE c.deleted_at IS NULL AND c.expires_date <= ?
+            WHERE c.deleted_at IS NULL AND c.expires_date >= ? AND c.expires_date <= ?
             ORDER BY c.expires_date ASC, c.id ASC
             LIMIT ?
             """,
-            (until, limit),
+            (start, until, limit),
         )
     )
     result = []

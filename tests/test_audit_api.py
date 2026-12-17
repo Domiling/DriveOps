@@ -72,13 +72,37 @@ def test_audit_page_renders(client, authed):
     page = client.get("/audit")
     assert page.status_code == 200
     assert "审计日志" in page.text
-    assert "platform.create" in page.text
+    # 界面展示与筛选均使用中文标签，不向非开发用户暴露动作代码
+    assert "新增平台" in page.text
+    assert "全部操作" in page.text
+    assert "platform.create" not in page.text
     assert "admin" in page.text
 
     filtered = client.get("/audit?action=platform.create")
     assert filtered.status_code == 200
     assert "页面审计平台" in filtered.text
+    assert "新增平台" in filtered.text
+
+    by_group = client.get("/audit?action=platform.")
+    assert by_group.status_code == 200
+    assert "页面审计平台" in by_group.text
 
     empty = client.get("/audit?action=nothing.here")
     assert empty.status_code == 200
     assert "暂无审计记录" in empty.text
+
+
+def test_audit_action_labels_cover_catalog():
+    from driveops import i18n
+    from driveops.services import auditlog
+
+    assert auditlog.action_label("platform.create") == "新增平台"
+    assert auditlog.action_label("order.settle") == "回填到账"
+    assert auditlog.action_label("unknown.action") == "unknown.action"
+    assert auditlog.action_group("platform.create") == "platform."
+    assert auditlog.action_group("") == ""
+    options = dict(auditlog.action_filter_options())
+    assert options[""] == "全部操作"
+    assert options["order."] == "订单"
+    for key in auditlog.ACTION_LABEL_KEYS.values():
+        assert key in i18n.ZH

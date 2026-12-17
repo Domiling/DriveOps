@@ -23,7 +23,7 @@ def _serve() -> int:
 
 
 def _seed_demo() -> int:
-    from . import db, migrations
+    from . import db, i18n, migrations
     from .config import load_config
     from .services.demo import seed_demo_data
 

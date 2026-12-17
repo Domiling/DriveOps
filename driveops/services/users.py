@@ -186,6 +186,43 @@ def revoke_other_sessions(conn: sqlite3.Connection, *, user: dict, keep_sid: str
     return closed
 
 
+def change_username(
+    conn: sqlite3.Connection,
+    *,
+    user: dict,
+    new_username: object,
+    ip: str = "",
+) -> dict:
+    """修改当前用户的登录用户名；校验格式与唯一性并写入审计。"""
+    username = validate_username(new_username)
+    if username == user["username"]:
+        return get_user(conn, user["id"]) or user
+    existing = find_by_username(conn, username)
+    if existing is not None and existing["id"] != user["id"]:
+        raise ApiError(409, i18n.t("err.username_taken"))
+    try:
+        with db.tx(conn):
+            conn.execute(
+                "UPDATE users SET username = ?, updated_at = ? WHERE id = ?",
+                (username, utc_now_iso(), user["id"]),
+            )
+    except sqlite3.IntegrityError:
+        raise ApiError(409, i18n.t("err.username_taken")) from None
+    updated = get_user(conn, user["id"])
+    assert updated is not None
+    audit.record(
+        conn,
+        actor=updated,
+        action="auth.username_change",
+        entity_type="user",
+        entity_id=user["id"],
+        before={"username": user["username"]},
+        after={"username": username},
+        ip=ip,
+    )
+    return updated
+
+
 def change_password(
     conn: sqlite3.Connection,
     *,

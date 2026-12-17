@@ -25,7 +25,9 @@
     <button class="btn" type="submit">{{ t('common.filter') }}</button>
     {% if platform or card_type or status or kw %}<a class="btn ghost" href="/cards">{{ t('common.reset') }}</a>{% endif %}
   </form>
-  <button class="btn primary" data-open-drawer="card-drawer" data-mode="create">{{ t('cards.new') }}</button>
+  <div class="toolbar-actions">
+    <button class="btn primary" data-open-drawer="card-drawer" data-mode="create">{{ t('cards.new') }}</button>
+  </div>
 </div>
 
 <div class="panel">

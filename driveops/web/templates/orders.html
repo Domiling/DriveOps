@@ -21,11 +21,13 @@
         <option value="unsettled" {{ 'selected' if status == 'unsettled' }}>{{ t('orders.status_unsettled') }}</option>
       </select>
     </label>
-    <label class="inline">{{ t('orders.kw') }} <input class="input" type="search" name="kw" value="{{ kw }}" maxlength="64"></label>
+    <label class="inline">{{ t('orders.kw_short') }} <input class="input" type="search" name="kw" value="{{ kw }}" placeholder="{{ t('orders.kw_ph') }}" maxlength="64"></label>
     <button class="btn" type="submit">{{ t('common.filter') }}</button>
     {% if date_from or date_to or platform or status or kw or shift_date %}<a class="btn ghost" href="/orders">{{ t('common.reset') }}</a>{% endif %}
   </form>
-  <button class="btn primary" data-open-drawer="order-drawer" data-mode="create">{{ t('orders.new') }}</button>
+  <div class="toolbar-actions">
+    <button class="btn primary" data-open-drawer="order-drawer" data-mode="create">{{ t('orders.new') }}</button>
+  </div>
 </div>
 
 <div class="panel">

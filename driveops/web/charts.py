@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import unicodedata
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
 
 from .. import i18n
 
@@ -28,17 +28,22 @@ _ROUND_2 = Decimal("0.01")
 # 纵向柱状图 / 折线图共用的绘图区参数（SVG 用户单位）。
 _Y_WIDTH = Decimal("600")
 _Y_HEIGHT = Decimal("220")
-_Y_LEFT = Decimal("16")
+_Y_LEFT = Decimal("58")
 _Y_RIGHT = Decimal("584")
 _Y_TOP = Decimal("20")
 _Y_BOTTOM = Decimal("176")
-_Y_LABEL_Y = Decimal("198")
+_Y_LABEL_Y = Decimal("208")
+_Y_TICK_X = _Y_LEFT - Decimal("8")
+_TICK_TEXT_OFFSET = Decimal("3.5")
 
 # 工作台迷你趋势图的紧凑高度参数。
 _Y_COMPACT_HEIGHT = Decimal("130")
 _Y_COMPACT_TOP = Decimal("14")
 _Y_COMPACT_BOTTOM = Decimal("96")
 _Y_COMPACT_LABEL_Y = Decimal("118")
+
+# 坐标轴刻度目标数量（1/2/5×10ⁿ 好看刻度）。
+_AXIS_TARGET_TICKS = 4
 
 # 各报表页签可切换的指标：键为查询参数值，值为 i18n 标签键。
 YEARLY_METRICS: tuple[tuple[str, str], ...] = (
@@ -54,6 +59,9 @@ EFFICIENCY_METRICS: tuple[tuple[str, str], ...] = (
     ("received_per_order", "reports.received_per_order"),
     ("minutes_per_order", "reports.minutes_per_order"),
 )
+
+# 效率指标中带货币符号前缀的项（其余为单量/分钟等纯数字）。
+_EFFICIENCY_CURRENCY_METRICS = {"hourly", "received_per_order"}
 
 
 def _num(value: Decimal) -> str:
@@ -110,7 +118,131 @@ def _value_decimal(item: dict, raw_key: str, minor_key: str, decimals: int) -> D
     return _decimal(item[raw_key])
 
 
-def horizontal_bars(items: list[dict], *, caption: str, aria_label: str) -> dict | None:
+# ---------- 坐标轴刻度与数字格式化（全部 Decimal） ----------
+
+
+def _nice_step(span: Decimal, target: int = _AXIS_TARGET_TICKS) -> Decimal:
+    """按 1/2/5×10ⁿ 规则选出“好看”的刻度步长。"""
+    if span <= 0:
+        return Decimal(1)
+    rough = span / Decimal(target)
+    exponent = rough.adjusted()
+    base = Decimal(1).scaleb(exponent)
+    fraction = rough / base
+    if fraction <= 1:
+        mantissa = Decimal(1)
+    elif fraction <= 2:
+        mantissa = Decimal(2)
+    elif fraction <= 5:
+        mantissa = Decimal(5)
+    else:
+        mantissa = Decimal(10)
+    return mantissa * base
+
+
+def _axis_bounds(
+    low: Decimal, high: Decimal
+) -> tuple[Decimal, Decimal, list[Decimal]]:
+    """把数据值域扩展到好看刻度边界，返回 (轴最小, 轴最大, 刻度列表)。"""
+    if high <= low:
+        high = low + Decimal(1)
+    step = _nice_step(high - low)
+    axis_low = (low / step).to_integral_value(rounding=ROUND_FLOOR) * step
+    axis_high = (high / step).to_integral_value(rounding=ROUND_CEILING) * step
+    if axis_high == axis_low:
+        axis_high = axis_low + step
+    ticks: list[Decimal] = []
+    value = axis_low
+    # 正常范围最多约 6 个刻度；上限保护避免异常输入导致死循环。
+    while value <= axis_high and len(ticks) < 50:
+        ticks.append(value)
+        value += step
+    return axis_low, axis_high, ticks
+
+
+def _strip_decimal(value: Decimal, places: int) -> str:
+    """按指定小数位四舍五入并去掉无意义的尾随 0。"""
+    quantum = Decimal(1).scaleb(-places)
+    quantized = value.quantize(quantum, rounding=ROUND_HALF_UP)
+    if quantized == 0:
+        quantized = Decimal(0)
+    text = format(quantized, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _group_digits(text: str) -> str:
+    """给十进制字符串的整数部分添加千分位分隔符（保留负号与小数）。"""
+    negative = text.startswith("-")
+    body = text[1:] if negative else text
+    integer, dot, fraction = body.partition(".")
+    grouped = f"{int(integer):,}" if integer else "0"
+    result = grouped + (dot + fraction if dot else "")
+    return f"-{result}" if negative else result
+
+
+def _format_number(value: Decimal, places: int = 2) -> str:
+    """格式化刻度数字：去尾随 0 并加千分位。"""
+    return _group_digits(_strip_decimal(value, places))
+
+
+def _format_tick(value: Decimal, prefix: str = "") -> str:
+    """坐标轴刻度文本：大额自动切换为万/亿单位，避免左侧标签挤压绘图区。"""
+    abs_value = abs(value)
+    suffix = ""
+    scaled = value
+    if abs_value >= Decimal("100000000"):
+        scaled = value / Decimal("100000000")
+        suffix = i18n.t("chart.unit_yi")
+    elif abs_value >= Decimal("10000"):
+        scaled = value / Decimal("10000")
+        suffix = i18n.t("chart.unit_wan")
+    return f"{prefix}{_format_number(scaled)}{suffix}"
+
+
+def _compact_label(value: Decimal, prefix: str = "") -> str:
+    """柱顶数值标签的精简文本（精确值保留在悬浮提示与表格中）。"""
+    abs_value = abs(value)
+    if abs_value >= Decimal("10000"):
+        return _format_tick(value, prefix)
+    places = 0 if abs_value >= 100 else 1
+    return f"{prefix}{_format_number(value, places)}"
+
+
+def _y_ticks(
+    tick_values: list[Decimal],
+    y_of,
+    prefix: str,
+) -> tuple[list[dict], list[dict]]:
+    """把刻度值转换为 SVG 文本坐标；同时返回不含零线的网格线列表。"""
+    zero = Decimal(0)
+    ticks: list[dict] = []
+    grids: list[dict] = []
+    for value in tick_values:
+        y = y_of(value)
+        tick = {
+            "value": _num(value),
+            "label": _format_tick(value, prefix),
+            "y": _num(y),
+            "text_y": _num(y + _TICK_TEXT_OFFSET),
+        }
+        ticks.append(tick)
+        if value != zero:
+            grids.append(tick)
+    return ticks, grids
+
+
+# ---------- 三种图表视图模型 ----------
+
+
+def horizontal_bars(
+    items: list[dict],
+    *,
+    caption: str,
+    aria_label: str,
+    gradient_id: str = "chart-hbar",
+) -> dict | None:
     """构造横向条形图视图模型。
 
     每个元素需包含：``label``（完整标签）、``value``（非负数值，字符串或
@@ -139,14 +271,18 @@ def horizontal_bars(items: list[dict], *, caption: str, aria_label: str) -> dict
             "bar_w": _num(bar_w),
             "bar_y": _num(bar_y),
             "text_y": _num(text_y),
+            "hit_y": _num(row_top),
         })
 
     height = _PAD_Y * Decimal(2) + _ROW_HEIGHT * Decimal(len(rows))
     return {
         "caption": caption,
         "aria_label": aria_label,
+        "gradient_id": gradient_id,
         "width": _num(_WIDTH),
         "height": _num(height),
+        "hit_width": _num(_WIDTH),
+        "hit_height": _num(_ROW_HEIGHT),
         "label_x": _num(_LABEL_X),
         "bar_x": _num(_BAR_X),
         "track_width": _num(_TRACK_WIDTH),
@@ -156,11 +292,19 @@ def horizontal_bars(items: list[dict], *, caption: str, aria_label: str) -> dict
     }
 
 
-def vertical_bars(items: list[dict], *, caption: str, aria_label: str) -> dict | None:
+def vertical_bars(
+    items: list[dict],
+    *,
+    caption: str,
+    aria_label: str,
+    axis_prefix: str = "",
+    gradient_id: str = "chart-vbar",
+) -> dict | None:
     """构造纵向柱状图视图模型（支持负值，以 0 为基线）。
 
     每个元素需包含：``label``（横轴短标签）、``value``（数值，可为负）、
-    ``title``（悬浮提示与无障碍文本）。无数据或全为 0 时返回 None。
+    ``title``（悬浮提示与无障碍文本）；可选 ``display`` 存在且值非零时
+    在柱顶/柱底绘制精简数值标签。无数据或全为 0 时返回 None。
     """
     if not items:
         return None
@@ -169,18 +313,20 @@ def vertical_bars(items: list[dict], *, caption: str, aria_label: str) -> dict |
         return None
 
     zero = Decimal(0)
-    min_value = min(zero, min(values))
-    max_value = max(zero, max(values))
-    span = max_value - min_value
+    raw_min = min(zero, min(values))
+    raw_max = max(zero, max(values))
+    axis_low, axis_high, tick_values = _axis_bounds(raw_min, raw_max)
+    span = axis_high - axis_low
     plot_width = _Y_RIGHT - _Y_LEFT
     plot_height = _Y_BOTTOM - _Y_TOP
     slot_width = plot_width / Decimal(len(items))
     bar_width = slot_width * Decimal("0.55")
 
     def _y_of(value: Decimal) -> Decimal:
-        return _Y_TOP + (max_value - value) / span * plot_height
+        return _Y_TOP + (axis_high - value) / span * plot_height
 
     zero_y = _y_of(zero)
+    y_ticks, grid_ticks = _y_ticks(tick_values, _y_of, axis_prefix)
     rows: list[dict] = []
     x_labels: list[dict] = []
     for index, (item, value) in enumerate(zip(items, values)):
@@ -188,36 +334,61 @@ def vertical_bars(items: list[dict], *, caption: str, aria_label: str) -> dict |
         x_labels.append({"label": item["label"], "x": _num(center)})
         top = _y_of(max(value, zero))
         bottom = _y_of(min(value, zero))
-        rows.append({
+        row = {
             "title": item["title"],
             "x": _num(center - bar_width / Decimal(2)),
             "y": _num(top),
             "width": _num(bar_width),
             "height": _num(max(bottom - top, zero)),
             "negative": value < zero,
-        })
+            "value_label": None,
+            "label_x": _num(center),
+            "label_y": "",
+            "hit_x": _num(center - slot_width / Decimal(2)),
+            "hit_w": _num(slot_width),
+        }
+        if item.get("display") is not None and value != zero:
+            row["value_label"] = _compact_label(value, axis_prefix)
+            if value > zero:
+                row["label_y"] = _num(max(top - Decimal("5"), Decimal("10")))
+            else:
+                row["label_y"] = _num(bottom + Decimal("13"))
+        rows.append(row)
 
     return {
         "caption": caption,
         "aria_label": aria_label,
+        "gradient_id": gradient_id,
         "width": _num(_Y_WIDTH),
         "height": _num(_Y_HEIGHT),
         "plot_left": _num(_Y_LEFT),
         "plot_right": _num(_Y_RIGHT),
+        "plot_top": _num(_Y_TOP),
+        "plot_height": _num(_Y_BOTTOM - _Y_TOP),
         "zero_y": _num(zero_y),
         "label_y": _num(_Y_LABEL_Y),
+        "tick_x": _num(_Y_TICK_X),
+        "y_ticks": y_ticks,
+        "grid_ticks": grid_ticks,
         "rows": rows,
         "x_labels": x_labels,
     }
 
 
 def line_chart(
-    items: list[dict], *, caption: str, aria_label: str, compact: bool = False
+    items: list[dict],
+    *,
+    caption: str,
+    aria_label: str,
+    compact: bool = False,
+    axis_prefix: str = "",
+    gradient_id: str = "chart-line",
 ) -> dict | None:
     """构造折线图视图模型；value 为 None 的月份断开折线、不补 0。
 
     每个元素需包含：``label``（横轴短标签）、``value``（数值或 None）、
-    ``title``（非空点的悬浮提示与无障碍文本）。全部为 None 时返回 None。
+    ``title``（非空点的悬浮提示与无障碍文本）；可选 ``display`` 用于最后
+    一个数据点的数值胶囊标签。全部为 None 时返回 None。
     支持负值（以 0 为基线）；``compact=True`` 使用工作台迷你趋势图尺寸。
     """
     if not items:
@@ -242,22 +413,26 @@ def line_chart(
         label_y = _Y_LABEL_Y
 
     zero = Decimal(0)
-    min_value = min(zero, min(present))
-    max_value = max(zero, max(present))
-    if max_value == min_value:
-        max_value = zero + Decimal(1)  # 全部为 0 时避免除零：点落在基线上
-    span = max_value - min_value
+    raw_min = min(zero, min(present))
+    raw_max = max(zero, max(present))
+    axis_low, axis_high, tick_values = _axis_bounds(raw_min, raw_max)
+    span = axis_high - axis_low
     plot_width = _Y_RIGHT - _Y_LEFT
     plot_height = bottom - top
     slot_width = plot_width / Decimal(len(items))
 
     def _y_of(value: Decimal) -> Decimal:
-        return top + (max_value - value) / span * plot_height
+        return top + (axis_high - value) / span * plot_height
+
+    zero_y = _y_of(zero)
+    zero_y_text = _num(zero_y)
+    last_index = max(index for index, value in enumerate(parsed) if value is not None)
 
     points: list[dict] = []
-    segments: list[list[str]] = []
-    current: list[str] = []
+    segments: list[list[tuple[str, str, Decimal, str | None]]] = []
+    current: list[tuple[str, str, Decimal, str | None]] = []
     x_labels: list[dict] = []
+    last_entry: tuple[str, str, Decimal, str | None] | None = None
     for index, (item, value) in enumerate(zip(items, parsed)):
         center = _Y_LEFT + (Decimal(index) + Decimal("0.5")) * slot_width
         x_labels.append({"label": item["label"], "x": _num(center)})
@@ -268,34 +443,114 @@ def line_chart(
             continue
         x_text = _num(center)
         y_text = _num(_y_of(value))
+        display = item.get("display")
+        entry = (x_text, y_text, value, display)
         points.append({
             "x": x_text,
             "y": y_text,
             "title": item["title"],
+            "last": index == last_index,
+            "r": "5" if index == last_index else "3.5",
+            "hit_r": "14",
         })
-        current.append(f"{x_text} {y_text}")
+        current.append(entry)
+        if index == last_index:
+            last_entry = entry
     if current:
         segments.append(current)
 
     paths = [
-        "M " + segment[0] + "".join(" L " + point for point in segment[1:])
+        "M " + segment[0][0] + " " + segment[0][1]
+        + "".join(f" L {point[0]} {point[1]}" for point in segment[1:])
         for segment in segments
         if len(segment) >= 2
     ]
 
+    # 正/负分区间的渐变面积：跨零线的连线不填充，避免视觉误导。
+    area_positive: list[str] = []
+    area_negative: list[str] = []
+    for segment in segments:
+        run: list[tuple[str, str, Decimal, str | None]] = []
+        run_positive = segment[0][2] >= zero
+        for entry in segment:
+            entry_positive = entry[2] >= zero
+            if entry_positive != run_positive:
+                if len(run) >= 2:
+                    target = area_positive if run_positive else area_negative
+                    target.append(_area_path(run, zero_y_text))
+                run = []
+                run_positive = entry_positive
+            run.append(entry)
+        if len(run) >= 2:
+            target = area_positive if run_positive else area_negative
+            target.append(_area_path(run, zero_y_text))
+
+    y_ticks: list[dict] = []
+    grid_ticks: list[dict] = []
+    if not compact:
+        y_ticks, grid_ticks = _y_ticks(tick_values, _y_of, axis_prefix)
+
+    last_label = None
+    if last_entry is not None and last_entry[3]:
+        last_label = _last_label(*last_entry)
+
     return {
         "caption": caption,
         "aria_label": aria_label,
+        "gradient_id": gradient_id,
+        "compact": compact,
         "width": _num(_Y_WIDTH),
         "height": _num(height),
         "plot_left": _num(_Y_LEFT),
         "plot_right": _num(_Y_RIGHT),
-        "zero_y": _num(_y_of(zero)),
+        "zero_y": zero_y_text,
         "label_y": _num(label_y),
+        "tick_x": _num(_Y_TICK_X),
+        "y_ticks": y_ticks,
+        "grid_ticks": grid_ticks,
         "paths": paths,
+        "area_positive": area_positive,
+        "area_negative": area_negative,
         "points": points,
+        "last_label": last_label,
         "x_labels": x_labels,
     }
+
+
+def _area_path(entries: list[tuple[str, str, Decimal, str | None]], zero_y: str) -> str:
+    """由同号连续点构造折线到零线的闭合面积路径。"""
+    first = entries[0]
+    last = entries[-1]
+    middle = "".join(f" L {entry[0]} {entry[1]}" for entry in entries)
+    return f"M {first[0]} {zero_y}{middle} L {last[0]} {zero_y} Z"
+
+
+def _last_label(
+    x_text: str, y_text: str, _value: Decimal, display: str
+) -> dict:
+    """构造折线最后一点的数值胶囊位置（自动避让顶部与右侧边界）。"""
+    units = sum(_char_units(ch) for ch in display)
+    width = Decimal(units) * Decimal("6.4") + Decimal("16")
+    height = Decimal("19")
+    x = Decimal(x_text)
+    y = Decimal(y_text)
+    rect_x = min(max(x - width / Decimal(2), _Y_LEFT), _Y_RIGHT - width)
+    rect_y = y - Decimal("30")
+    if rect_y < Decimal("2"):
+        rect_y = y + Decimal("12")
+    return {
+        "text": display,
+        "rect_x": _num(rect_x),
+        "rect_y": _num(rect_y),
+        "width": _num(width),
+        "height": _num(height),
+        "rx": "9.5",
+        "text_x": _num(rect_x + width / Decimal(2)),
+        "text_y": _num(rect_y + Decimal("13.5")),
+    }
+
+
+# ---------- 适配器与指标切换 ----------
 
 
 def metric_specs(tab: str) -> tuple[tuple[str, str], ...]:
@@ -348,10 +603,16 @@ def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
     category_caption = i18n.t("reports.chart_by_category")
     return {
         "platform": horizontal_bars(
-            platform_items, caption=platform_caption, aria_label=platform_caption
+            platform_items,
+            caption=platform_caption,
+            aria_label=platform_caption,
+            gradient_id="chart-hbar-platform",
         ),
         "category": horizontal_bars(
-            category_items, caption=category_caption, aria_label=category_caption
+            category_items,
+            caption=category_caption,
+            aria_label=category_caption,
+            gradient_id="chart-hbar-category",
         ),
     }
 
@@ -379,13 +640,22 @@ def yearly_chart(data: dict, metric: str, currency_symbol: str, decimals: int = 
             "title": i18n.t("reports.chart_row_title", label=month, value=display),
         })
     caption = i18n.t("reports.chart_yearly_caption", metric=metric_label)
-    return vertical_bars(items, caption=caption, aria_label=caption)
+    return vertical_bars(
+        items,
+        caption=caption,
+        aria_label=caption,
+        axis_prefix=currency_symbol,
+        gradient_id="chart-vbar-yearly",
+    )
 
 
-def efficiency_chart(data: dict, metric: str) -> dict | None:
+def efficiency_chart(
+    data: dict, metric: str, currency_symbol: str = ""
+) -> dict | None:
     """效率分析页的逐月折线图视图模型（无数据月份断线）。"""
     label_key = dict(EFFICIENCY_METRICS).get(metric, EFFICIENCY_METRICS[0][1])
     metric_label = i18n.t(label_key)
+    prefix = currency_symbol if metric in _EFFICIENCY_CURRENCY_METRICS else ""
     items: list[dict] = []
     for row in data.get("months", []):
         month = row["month"]
@@ -400,7 +670,13 @@ def efficiency_chart(data: dict, metric: str) -> dict | None:
             ),
         })
     caption = i18n.t("reports.chart_efficiency_caption", metric=metric_label)
-    return line_chart(items, caption=caption, aria_label=caption)
+    return line_chart(
+        items,
+        caption=caption,
+        aria_label=caption,
+        axis_prefix=prefix,
+        gradient_id="chart-line-efficiency",
+    )
 
 
 def trend_chart(series: list[dict], currency_symbol: str, decimals: int = 2) -> dict | None:
@@ -417,4 +693,11 @@ def trend_chart(series: list[dict], currency_symbol: str, decimals: int = 2) -> 
     if not items:
         return None
     aria_label = i18n.t("dash.trend_title", n=len(items))
-    return line_chart(items, caption="", aria_label=aria_label, compact=True)
+    return line_chart(
+        items,
+        caption="",
+        aria_label=aria_label,
+        compact=True,
+        axis_prefix=currency_symbol,
+        gradient_id="chart-line-trend",
+    )

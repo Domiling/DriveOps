@@ -35,7 +35,7 @@
         <tr>
           <td><span class="badge">{{ t('trash.entity.' + item.entity) }}</span></td>
           <td class="strong">{{ item.label }}{% if item.extra %} <span class="muted">· {{ item.extra }}</span>{% endif %}</td>
-          <td>{{ item.deleted_at }}</td>
+          <td class="nowrap">{{ item.deleted_at | localtime }}</td>
           <td class="row-actions">
             <button class="btn small" data-action="trash-restore" data-entity="{{ item.entity }}" data-id="{{ item.id }}">{{ t('trash.restore') }}</button>
             <button class="btn small danger ghost" data-action="trash-purge" data-entity="{{ item.entity }}" data-id="{{ item.id }}">{{ t('trash.purge') }}</button>

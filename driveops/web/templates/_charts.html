@@ -1,17 +1,26 @@
-{# 服务端渲染内联 SVG 图表宏：无外部资源、无 JS 依赖，数值与标签来自视图模型。 #}
+{# 服务端渲染内联 SVG 图表宏：无外部资源、无 JS 依赖，数值与标签来自视图模型。
+   所有图形同时带内联 fill/stroke 兜底属性：即使样式表未加载或缓存过期，
+   也不会退化为 SVG 默认的黑色填充（折线被填成黑块）。 #}
 {% macro hbar(chart) %}
 {% if chart %}
 <div class="chart-block">
   <div class="chart-caption">{{ chart.caption }}</div>
   <div class="chart-scroll">
-    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}">
+    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}" style="--chart-bar-fill: url(#{{ chart.gradient_id }})">
+      <defs>
+        <linearGradient id="{{ chart.gradient_id }}" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" class="chart-stop-pos-a" stop-color="#60a5fa"></stop>
+          <stop offset="1" class="chart-stop-pos-b" stop-color="#2563eb"></stop>
+        </linearGradient>
+      </defs>
       {% for row in chart.rows %}
       <g class="chart-row">
         <title>{{ row.title }}</title>
-        <text class="chart-label" x="{{ chart.label_x }}" y="{{ row.text_y }}" text-anchor="end">{{ row.label }}</text>
-        <rect class="chart-track" x="{{ chart.bar_x }}" y="{{ row.bar_y }}" width="{{ chart.track_width }}" height="{{ chart.bar_height }}" rx="4"></rect>
-        <rect class="chart-bar" x="{{ chart.bar_x }}" y="{{ row.bar_y }}" width="{{ row.bar_w }}" height="{{ chart.bar_height }}" rx="4"></rect>
-        <text class="chart-value" x="{{ chart.value_x }}" y="{{ row.text_y }}" text-anchor="end">{{ row.display }}</text>
+        <rect class="chart-hit" x="0" y="{{ row.hit_y }}" width="{{ chart.hit_width }}" height="{{ chart.hit_height }}" fill="transparent"></rect>
+        <text class="chart-label" x="{{ chart.label_x }}" y="{{ row.text_y }}" text-anchor="end" fill="#1f2329">{{ row.label }}</text>
+        <rect class="chart-track" x="{{ chart.bar_x }}" y="{{ row.bar_y }}" width="{{ chart.track_width }}" height="{{ chart.bar_height }}" rx="4" fill="#eef2f7"></rect>
+        <rect class="chart-bar" x="{{ chart.bar_x }}" y="{{ row.bar_y }}" width="{{ row.bar_w }}" height="{{ chart.bar_height }}" rx="4" fill="#2563eb"></rect>
+        <text class="chart-value" x="{{ chart.value_x }}" y="{{ row.text_y }}" text-anchor="end" fill="#1f2329">{{ row.display }}</text>
       </g>
       {% endfor %}
     </svg>
@@ -25,16 +34,36 @@
 <div class="chart-block">
   <div class="chart-caption">{{ chart.caption }}</div>
   <div class="chart-scroll">
-    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}">
-      <line class="chart-axis" x1="{{ chart.plot_left }}" y1="{{ chart.zero_y }}" x2="{{ chart.plot_right }}" y2="{{ chart.zero_y }}"></line>
+    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}" style="--chart-bar-fill: url(#{{ chart.gradient_id }}); --chart-neg-fill: url(#{{ chart.gradient_id }}-neg)">
+      <defs>
+        <linearGradient id="{{ chart.gradient_id }}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="chart-stop-pos-a" stop-color="#60a5fa"></stop>
+          <stop offset="1" class="chart-stop-pos-b" stop-color="#2563eb"></stop>
+        </linearGradient>
+        <linearGradient id="{{ chart.gradient_id }}-neg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="chart-stop-neg-a" stop-color="#f87171"></stop>
+          <stop offset="1" class="chart-stop-neg-b" stop-color="#dc2626"></stop>
+        </linearGradient>
+      </defs>
+      {% for tick in chart.grid_ticks %}
+      <line class="chart-grid" x1="{{ chart.plot_left }}" y1="{{ tick.y }}" x2="{{ chart.plot_right }}" y2="{{ tick.y }}" stroke="#e5e7eb"></line>
+      {% endfor %}
+      <line class="chart-axis" x1="{{ chart.plot_left }}" y1="{{ chart.zero_y }}" x2="{{ chart.plot_right }}" y2="{{ chart.zero_y }}" stroke="#b6c2d1"></line>
+      {% for tick in chart.y_ticks %}
+      <text class="chart-axis-tick" x="{{ chart.tick_x }}" y="{{ tick.text_y }}" text-anchor="end" fill="#6b7280">{{ tick.label }}</text>
+      {% endfor %}
       {% for row in chart.rows %}
       <g class="chart-col">
         <title>{{ row.title }}</title>
-        <rect class="chart-bar{{ ' neg' if row.negative }}" x="{{ row.x }}" y="{{ row.y }}" width="{{ row.width }}" height="{{ row.height }}" rx="3"></rect>
+        <rect class="chart-hit" x="{{ row.hit_x }}" y="{{ chart.plot_top }}" width="{{ row.hit_w }}" height="{{ chart.plot_height }}" fill="transparent"></rect>
+        <rect class="chart-bar{{ ' neg' if row.negative }}" x="{{ row.x }}" y="{{ row.y }}" width="{{ row.width }}" height="{{ row.height }}" rx="3" fill="{{ '#dc2626' if row.negative else '#2563eb' }}"></rect>
+        {% if row.value_label %}
+        <text class="chart-value-label{{ ' neg' if row.negative }}" x="{{ row.label_x }}" y="{{ row.label_y }}" text-anchor="middle" fill="{{ '#dc2626' if row.negative else '#1f2329' }}">{{ row.value_label }}</text>
+        {% endif %}
       </g>
       {% endfor %}
       {% for mark in chart.x_labels %}
-      <text class="chart-axis-label" x="{{ mark.x }}" y="{{ chart.label_y }}" text-anchor="middle">{{ mark.label }}</text>
+      <text class="chart-axis-label" x="{{ mark.x }}" y="{{ chart.label_y }}" text-anchor="middle" fill="#6b7280">{{ mark.label }}</text>
       {% endfor %}
     </svg>
   </div>
@@ -48,18 +77,48 @@
   {% if chart.caption %}<div class="chart-caption">{{ chart.caption }}</div>{% endif %}
   <div class="chart-scroll">
     <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}">
-      <line class="chart-axis" x1="{{ chart.plot_left }}" y1="{{ chart.zero_y }}" x2="{{ chart.plot_right }}" y2="{{ chart.zero_y }}"></line>
+      <defs>
+        <linearGradient id="{{ chart.gradient_id }}-area" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="chart-stop-area-a" stop-color="#3b82f6" stop-opacity="0.24"></stop>
+          <stop offset="1" class="chart-stop-area-b" stop-color="#3b82f6" stop-opacity="0.02"></stop>
+        </linearGradient>
+        <linearGradient id="{{ chart.gradient_id }}-area-neg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="chart-stop-area-neg-a" stop-color="#ef4444" stop-opacity="0.20"></stop>
+          <stop offset="1" class="chart-stop-area-neg-b" stop-color="#ef4444" stop-opacity="0.02"></stop>
+        </linearGradient>
+      </defs>
+      {% for tick in chart.grid_ticks %}
+      <line class="chart-grid" x1="{{ chart.plot_left }}" y1="{{ tick.y }}" x2="{{ chart.plot_right }}" y2="{{ tick.y }}" stroke="#e5e7eb"></line>
+      {% endfor %}
+      <line class="chart-axis" x1="{{ chart.plot_left }}" y1="{{ chart.zero_y }}" x2="{{ chart.plot_right }}" y2="{{ chart.zero_y }}" stroke="#b6c2d1"></line>
+      {% for tick in chart.y_ticks %}
+      <text class="chart-axis-tick" x="{{ chart.tick_x }}" y="{{ tick.text_y }}" text-anchor="end" fill="#6b7280">{{ tick.label }}</text>
+      {% endfor %}
+      {% for d in chart.area_positive %}
+      <path class="chart-area" d="{{ d }}" fill="url(#{{ chart.gradient_id }}-area)"></path>
+      {% endfor %}
+      {% for d in chart.area_negative %}
+      <path class="chart-area neg" d="{{ d }}" fill="url(#{{ chart.gradient_id }}-area-neg)"></path>
+      {% endfor %}
       {% for d in chart.paths %}
-      <path class="chart-line" d="{{ d }}"></path>
+      <path class="chart-line" d="{{ d }}" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></path>
       {% endfor %}
       {% for point in chart.points %}
-      <g class="chart-point">
+      <g class="chart-point{{ ' last' if point.last }}">
         <title>{{ point.title }}</title>
-        <circle class="chart-dot" cx="{{ point.x }}" cy="{{ point.y }}" r="4"></circle>
+        <circle class="chart-hit" cx="{{ point.x }}" cy="{{ point.y }}" r="{{ point.hit_r }}" fill="transparent"></circle>
+        {% if point.last %}<circle class="chart-dot-halo" cx="{{ point.x }}" cy="{{ point.y }}" r="9" fill="#2563eb"></circle>{% endif %}
+        <circle class="chart-dot" cx="{{ point.x }}" cy="{{ point.y }}" r="{{ point.r }}" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"></circle>
       </g>
       {% endfor %}
+      {% if chart.last_label %}
+      <g class="chart-last">
+        <rect class="chart-last-pill" x="{{ chart.last_label.rect_x }}" y="{{ chart.last_label.rect_y }}" width="{{ chart.last_label.width }}" height="{{ chart.last_label.height }}" rx="{{ chart.last_label.rx }}" fill="#ffffff" stroke="#dbe3ee"></rect>
+        <text class="chart-last-text" x="{{ chart.last_label.text_x }}" y="{{ chart.last_label.text_y }}" text-anchor="middle" fill="#1f2329">{{ chart.last_label.text }}</text>
+      </g>
+      {% endif %}
       {% for mark in chart.x_labels %}
-      <text class="chart-axis-label" x="{{ mark.x }}" y="{{ chart.label_y }}" text-anchor="middle">{{ mark.label }}</text>
+      <text class="chart-axis-label" x="{{ mark.x }}" y="{{ chart.label_y }}" text-anchor="middle" fill="#6b7280">{{ mark.label }}</text>
       {% endfor %}
     </svg>
   </div>

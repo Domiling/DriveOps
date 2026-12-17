@@ -2,6 +2,7 @@
 {% block page_id %}accounts{% endblock %}
 {% block page_title %}{{ t('accounts.title') }}{% endblock %}
 {% block content %}
+<div class="split-grid">
 <section class="panel">
   <div class="panel-head">{{ t('accounts.info_title') }}</div>
   <div class="table-scroll">
@@ -9,18 +10,19 @@
       <tbody>
         <tr><th>{{ t('accounts.username') }}</th><td class="strong">{{ user.username }}</td></tr>
         <tr><th>{{ t('accounts.display_name') }}</th><td>{{ user.display_name or '—' }}</td></tr>
-        <tr><th>{{ t('accounts.created_at') }}</th><td>{{ user.created_at }}</td></tr>
+        <tr><th>{{ t('accounts.created_at') }}</th><td class="nowrap">{{ user.created_at | localtime }}</td></tr>
       </tbody>
     </table>
   </div>
   <div class="quick-row">
+    <button class="btn" data-action="change-username">{{ t('accounts.username_btn') }}</button>
     <button class="btn" data-action="change-password">{{ t('accounts.password_btn') }}</button>
-    <button class="btn ghost" data-action="logout-others">{{ t('accounts.logout_others') }}</button>
+    <button class="btn" data-action="logout-others">{{ t('accounts.logout_others') }}</button>
   </div>
 </section>
 
 <section class="panel">
-  <div class="panel-head">{{ t('accounts.sessions_title') }}</div>
+  <div class="panel-head">{{ t('accounts.sessions_title') }} <span class="muted panel-meta">{{ t('accounts.sessions_total', n=session_total) }}</span></div>
   {% if sessions %}
   <div class="table-scroll">
     <table class="table slim">
@@ -35,7 +37,7 @@
       <tbody>
         {% for session in sessions %}
         <tr>
-          <td class="nowrap">{{ session.created_at }}</td>
+          <td class="nowrap">{{ session.created_at | localtime }}</td>
           <td><div class="ua-clip" title="{{ session.user_agent }}">{{ session.user_agent or '—' }}</div></td>
           <td>{{ session.ip or '—' }}</td>
           <td>
@@ -50,26 +52,28 @@
       </tbody>
     </table>
   </div>
+  {% if session_total > sessions | length %}
+  <p class="muted session-hint">{{ t('accounts.sessions_trimmed') }}</p>
+  {% endif %}
   {% else %}
   <div class="empty">{{ t('accounts.sessions_empty') }}</div>
   {% endif %}
 </section>
+</div>
 
 <section class="panel">
   <div class="panel-head">{{ t('accounts.tokens_title') }}</div>
   <p class="muted">{{ t('accounts.tokens_desc') }}</p>
 
-  <form id="token-form" class="stack token-create">
-    <label>{{ t('accounts.token_name_label') }}
+  <form id="token-form" class="token-create-row">
+    <label class="token-field token-field-name">{{ t('accounts.token_name_label') }}
       <input type="text" id="token-name" required maxlength="64"></label>
-    <label>{{ t('accounts.token_scope_label') }}
+    <label class="token-field token-field-scope">{{ t('accounts.token_scope_label') }}
       <select id="token-scope">
         <option value="read">{{ t('accounts.token_scope_read') }}</option>
         <option value="write">{{ t('accounts.token_scope_write') }}</option>
       </select></label>
-    <div class="form-actions">
-      <button type="submit" class="btn primary">{{ t('accounts.token_create') }}</button>
-    </div>
+    <button type="submit" class="btn primary">{{ t('accounts.token_create') }}</button>
   </form>
 
   {% if tokens['items'] %}
@@ -92,8 +96,8 @@
           <td class="strong">{{ item.name }}</td>
           <td><code>{{ item.prefix }}…</code></td>
           <td>{{ t('accounts.token_scope_read') if item.scope == 'read' else t('accounts.token_scope_write') }}</td>
-          <td class="nowrap">{{ item.created_at }}</td>
-          <td class="nowrap">{{ item.last_used_at or t('accounts.token_never') }}</td>
+          <td class="nowrap">{{ item.created_at | localtime }}</td>
+          <td class="nowrap">{{ (item.last_used_at | localtime) if item.last_used_at else t('accounts.token_never') }}</td>
           <td>
             {% if item.status == 'active' %}
             <span class="badge ok">{{ t('common.enabled') }}</span>
@@ -116,6 +120,23 @@
   <div class="empty">{{ t('accounts.token_empty') }}</div>
   {% endif %}
 </section>
+
+<div class="modal-backdrop" id="username-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><span>{{ t('accounts.username_edit_title') }}</span>
+      <button type="button" class="icon-btn" data-close-modal aria-label="{{ t('common.close') }}">✕</button></div>
+    <p class="muted">{{ t('accounts.username_edit_hint') }}</p>
+    <form id="username-form" class="stack">
+      <label>{{ t('accounts.username_new_label') }}
+        <input type="text" id="username-new" value="{{ user.username }}" autocomplete="username" required minlength="2" maxlength="64"></label>
+      <div class="form-err" id="username-err" hidden></div>
+      <div class="form-actions">
+        <button type="button" class="btn ghost" data-close-modal>{{ t('common.cancel') }}</button>
+        <button type="submit" class="btn primary">{{ t('common.save') }}</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <div class="modal-backdrop" id="token-modal" hidden>
   <div class="modal">

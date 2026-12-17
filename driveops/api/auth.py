@@ -35,6 +35,11 @@ class PasswordIn(BaseModel):
     new_password: str
 
 
+class UsernameIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str
+
+
 @router.get("/csrf")
 def csrf_bootstrap(request: Request) -> dict:
     """签发（或返回既有的）CSRF token，供纯 API 客户端登录使用。"""
@@ -99,6 +104,22 @@ def logout(request: Request, conn: sqlite3.Connection = Depends(get_db)) -> dict
 @router.get("/me")
 def me(user: dict = Depends(require_user)) -> dict:
     return ok(users.public_user(user))
+
+
+@router.post("/username")
+def change_username(
+    payload: UsernameIn,
+    request: Request,
+    conn: sqlite3.Connection = Depends(get_db),
+    user: dict = Depends(require_user),
+) -> dict:
+    updated = users.change_username(
+        conn,
+        user=user,
+        new_username=payload.username,
+        ip=request.client.host if request.client else "",
+    )
+    return ok(users.public_user(updated))
 
 
 @router.post("/password")

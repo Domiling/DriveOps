@@ -1,6 +1,8 @@
 {% extends "base.html" %}
+{% from "_theme_toggle.html" import theme_toggle %}
 {% block page_id %}auth{% endblock %}
 {% block layout %}
+{{ theme_toggle("auth-theme-toggle") }}
 <div class="auth-wrap">
   <div class="auth-card">
     <div class="auth-brand"><span class="brand-mark">D</span> {{ app_name }}</div>

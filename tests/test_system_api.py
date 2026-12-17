@@ -1,4 +1,4 @@
-"""系统端点测试：健康检查、版本号、升级占位端点（仅设计，未实现）。"""
+"""系统端点测试：健康检查、版本号、更新检查与升级接口鉴权/确认。"""
 
 from __future__ import annotations
 
@@ -30,9 +30,12 @@ def test_version_is_semantic(client):
     assert data["api"] == "v1"
 
 
-def test_upgrade_endpoints_designed_not_implemented(client, authed):
-    assert client.post("/api/v1/system/upgrade", headers={"X-CSRF-Token": authed}).status_code == 501
-    assert client.get("/api/v1/system/upgrade/task-1", headers={"X-CSRF-Token": authed}).status_code == 501
+def test_upgrade_endpoints_require_confirmation_and_report_missing(client, authed):
+    response = client.post("/api/v1/system/upgrade", headers={"X-CSRF-Token": authed})
+    assert response.status_code == 400
+    assert "confirm=true" in response.json()["error"]
+    missing = client.get("/api/v1/system/upgrade/task-1", headers={"X-CSRF-Token": authed})
+    assert missing.status_code == 404
 
 
 def test_update_check_requires_auth(client):

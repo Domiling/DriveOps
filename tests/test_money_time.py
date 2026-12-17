@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date, time, timedelta, timezone
 
 import pytest
 
@@ -10,11 +10,42 @@ from driveops import money
 from driveops.errors import ApiError
 from driveops.timeutil import (
     check_order_times,
+    format_local_timestamp,
     month_range,
     parse_date_str,
     shift_span_minutes,
     time_in_shift_window,
 )
+
+
+def test_cli_seed_demo_and_version(monkeypatch, tmp_path, capsys):
+    """CLI 入口：seed-demo 写入中性演示数据后正常返回，不因缺少 i18n 导入崩溃。"""
+    from driveops import db
+    from driveops.__main__ import main
+    from driveops.config import load_config
+
+    monkeypatch.setenv("DRIVEOPS_DATA_DIR", str(tmp_path / "data"))
+    assert main(["seed-demo"]) == 0
+    out = capsys.readouterr().out
+    assert "演示数据已写入" in out
+    cfg = load_config()
+    conn = db.connect(cfg)
+    try:
+        assert conn.execute("SELECT COUNT(*) AS n FROM platforms").fetchone()["n"] == 3
+        assert conn.execute("SELECT COUNT(*) AS n FROM orders").fetchone()["n"] > 0
+    finally:
+        conn.close()
+    assert main(["version"]) == 0
+    assert capsys.readouterr().out.strip()
+
+
+def test_format_local_timestamp_converts_utc_to_readable_local_time():
+    tz = timezone(timedelta(hours=8))
+    assert format_local_timestamp("2026-12-17T18:34:38Z", tz) == "2026-12-18 02:34:38"
+    assert format_local_timestamp("2026-12-17T18:34:38+00:00", tz) == "2026-12-18 02:34:38"
+    assert format_local_timestamp("", tz) == ""
+    assert format_local_timestamp(None, tz) == ""
+    assert format_local_timestamp("not-a-timestamp", tz) == "not-a-timestamp"
 
 
 class TestAmounts:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import re
+
 from starlette.testclient import TestClient
 
 from tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME
@@ -161,3 +164,74 @@ def test_audit_never_stores_secrets(client, db_conn, csrf):
     blob = " ".join((r["before_json"] or "") + (r["after_json"] or "") for r in rows)
     assert ADMIN_PASSWORD not in blob
     assert "newpass12345" not in blob
+
+
+def test_change_username_updates_login_and_audit(client, authed, db_conn):
+    denied = client.post("/api/v1/auth/username", json={"username": "newadmin"})
+    assert denied.status_code == 403
+
+    invalid = client.post("/api/v1/auth/username", json={"username": "x"},
+                          headers={"X-CSRF-Token": authed})
+    assert invalid.status_code == 400
+
+    changed = client.post("/api/v1/auth/username", json={"username": "newadmin"},
+                          headers={"X-CSRF-Token": authed})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["data"]["username"] == "newadmin"
+
+    # 当前会话保持有效，/me 立即反映新用户名
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.json()["data"]["username"] == "newadmin"
+
+    row = db_conn.execute(
+        "SELECT username, before_json, after_json FROM audit_log"
+        " WHERE action = 'auth.username_change'"
+    ).fetchone()
+    assert row is not None
+    assert row["username"] == "newadmin"
+    assert json.loads(row["before_json"])["username"] == ADMIN_USERNAME
+    assert json.loads(row["after_json"])["username"] == "newadmin"
+
+    # 旧用户名不能再登录，新用户名可以登录
+    out = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": authed})
+    assert out.status_code == 200
+    token = client.get("/api/v1/auth/csrf").json()["data"]["token"]
+    old_login = client.post("/api/v1/auth/login",
+                            json={"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD},
+                            headers={"X-CSRF-Token": token})
+    assert old_login.status_code == 401
+    new_login = client.post("/api/v1/auth/login",
+                            json={"username": "newadmin", "password": ADMIN_PASSWORD},
+                            headers={"X-CSRF-Token": token})
+    assert new_login.status_code == 200
+
+
+def test_change_username_rejects_taken_username(client, authed, db_conn):
+    db_conn.execute(
+        "INSERT INTO users(username, display_name, password_hash, is_admin, created_at, updated_at)"
+        " VALUES('taken', '', 'scrypt$dummy', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+    )
+    db_conn.commit()
+    response = client.post("/api/v1/auth/username", json={"username": "taken"},
+                           headers={"X-CSRF-Token": authed})
+    assert response.status_code == 409
+    assert client.get("/api/v1/auth/me").json()["data"]["username"] == ADMIN_USERNAME
+
+
+def test_accounts_page_limits_visible_sessions(client, csrf, authed):
+    # 多次登录累积多个活跃会话，页面只展示当前会话 + 最近 4 个其他会话
+    token = csrf
+    for _ in range(7):
+        res = client.post("/api/v1/auth/login",
+                          json={"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD},
+                          headers={"X-CSRF-Token": token})
+        assert res.status_code == 200
+        token = client.get("/api/v1/auth/csrf").json()["data"]["token"]
+    page = client.get("/accounts")
+    assert page.status_code == 200
+    assert "共 8 个活跃会话" in page.text
+    assert "仅展示当前会话与最近 4 个其他会话" in page.text
+    badges = re.findall(r'<span class="badge (?:ok|muted)">(?:当前会话|其他)</span>', page.text)
+    assert len(badges) == 5
+    assert "当前会话" in page.text

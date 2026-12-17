@@ -1,18 +1,19 @@
-"""系统端点：health、version、更新检查；升级执行端点仍为占位（M3）。"""
+"""系统端点：health、version、更新检查与在线升级。"""
 
 from __future__ import annotations
 
 import platform
 import sqlite3
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from .. import i18n, migrations
 from ..config import Config
 from ..errors import ApiError
+from ..services import upgrade as upgrade_service
 from ..services import updates
 from ..version import API_VERSION, APP_NAME, __version__
-from .deps import get_db, require_user
+from .deps import get_db, require_user, require_write
 from .response import ok
 
 router = APIRouter(prefix="/api/v1/system", tags=["system"])
@@ -65,10 +66,29 @@ def update_check(
 
 
 @router.post("/upgrade")
-def upgrade(_user: dict = Depends(require_user)) -> dict:
-    raise ApiError(501, i18n.t("err.upgrade_unavailable"))
+def upgrade(
+    request: Request,
+    user: dict = Depends(require_write),
+    confirm: bool = Query(default=False),
+) -> dict:
+    """创建在线升级任务（后台执行下载/校验/备份/替换/重启），立即返回任务状态。"""
+    if not confirm:
+        raise ApiError(400, i18n.t("err.upgrade_confirm_required"))
+    cfg: Config = request.app.state.config
+    ip = request.client.host if request.client else ""
+    state = upgrade_service.start_upgrade(cfg, actor=user, ip=ip)
+    return ok(state)
 
 
 @router.get("/upgrade/{upgrade_id}")
-def upgrade_status(upgrade_id: str, _user: dict = Depends(require_user)) -> dict:
-    raise ApiError(501, i18n.t("err.upgrade_unavailable"))
+def upgrade_status(
+    upgrade_id: str,
+    request: Request,
+    _user: dict = Depends(require_user),
+) -> dict:
+    """查询升级任务进度；进程重启后由启动 reconcile 结算为成功/失败。"""
+    cfg: Config = request.app.state.config
+    state = upgrade_service.get_task(cfg, upgrade_id)
+    if state is None:
+        raise ApiError(404, i18n.t("err.upgrade_task_missing"))
+    return ok(state)

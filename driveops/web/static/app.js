@@ -27,6 +27,48 @@
     setTimeout(function () { el.remove(); }, 3500);
   }
 
+  /* ---------- 主题切换（localStorage 持久化，无显式选择时跟随系统）---------- */
+  function storedTheme() {
+    try {
+      var saved = window.localStorage.getItem("driveops_theme");
+      return saved === "light" || saved === "dark" ? saved : "";
+    } catch (e) {
+      return "";
+    }
+  }
+  function currentTheme() {
+    return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+  }
+  function syncThemeToggle() {
+    var dark = currentTheme() === "dark";
+    var label = dark ? (T["theme.to_light"] || "switch to light theme") : (T["theme.to_dark"] || "switch to dark theme");
+    $all('[data-action="toggle-theme"]').forEach(function (btn) {
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
+      btn.setAttribute("aria-pressed", dark ? "true" : "false");
+    });
+  }
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    syncThemeToggle();
+  }
+  function initTheme() {
+    syncThemeToggle();
+    $all('[data-action="toggle-theme"]').forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var next = currentTheme() === "dark" ? "light" : "dark";
+        try { window.localStorage.setItem("driveops_theme", next); } catch (e) {}
+        applyTheme(next);
+      });
+    });
+    if (window.matchMedia) {
+      var mq = window.matchMedia("(prefers-color-scheme: dark)");
+      var onChange = function (e) { if (!storedTheme()) applyTheme(e.matches ? "dark" : "light"); };
+      if (mq.addEventListener) mq.addEventListener("change", onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+  }
+
   var AUTH_FREE_URLS = ["/api/v1/auth/login", "/api/v1/auth/setup", "/api/v1/auth/csrf"];
 
   function api(method, url, body) {
@@ -234,7 +276,34 @@
         });
       }
     }
-    // 修改密码 + 退出登录
+    // 修改用户名 + 修改密码 + 退出登录
+    $all('[data-action="change-username"]').forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var modal = $("#username-backdrop");
+        var input = $("#username-new");
+        var err = $("#username-err");
+        if (err) err.hidden = true;
+        if (modal) modal.hidden = false;
+        if (input) { input.focus(); input.select(); }
+      });
+    });
+    var usernameForm = $("#username-form");
+    if (usernameForm) {
+      usernameForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var err = $("#username-err");
+        if (err) err.hidden = true;
+        api("POST", "/api/v1/auth/username", {
+          username: $("#username-new").value.trim()
+        }).then(function () {
+          $("#username-backdrop").hidden = true;
+          toast(T["accounts.username_ok"] || "saved", "success");
+          setTimeout(function () { window.location.reload(); }, 450);
+        }).catch(function (ex) {
+          if (err) { err.textContent = ex.message || "error"; err.hidden = false; }
+        });
+      });
+    }
     $all('[data-action="change-password"]').forEach(function (btn) {
       btn.addEventListener("click", function () {
         var modal = $("#pw-backdrop");
@@ -837,7 +906,7 @@
         var item;
         try { item = JSON.parse(btn.getAttribute("data-payload")); } catch (e) { return; }
         var none = T["audit.no_snapshot"] || "-";
-        $("#audit-detail-title").textContent = item.action + " · " + item.entity_label;
+        $("#audit-detail-title").textContent = (item.action_label || item.action) + " · " + item.entity_label;
         $("#audit-detail-before").textContent = item.before ? JSON.stringify(item.before, null, 2) : none;
         $("#audit-detail-after").textContent = item.after ? JSON.stringify(item.after, null, 2) : none;
         openDrawer("audit-drawer");
@@ -986,14 +1055,60 @@
 
     var checkBtn = $("#update-check-btn");
     var out = $("#update-check-result");
+    var confirmBackdrop = $("#upgrade-confirm-backdrop");
+    var confirmBtn = $("#upgrade-confirm-btn");
+    var confirmErr = $("#upgrade-confirm-err");
+
+    function openUpgradeConfirm(version) {
+      if (!confirmBackdrop) return;
+      var title = $("#upgrade-confirm-title");
+      if (title) {
+        title.textContent = (T["settings.upgrade_confirm_title"] || "确认升级到 v{version}？")
+          .replace("{version}", version || "");
+      }
+      if (confirmErr) { confirmErr.hidden = true; confirmErr.textContent = ""; }
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = T["settings.upgrade_confirm_btn"] || "确认升级";
+      }
+      confirmBackdrop.hidden = false;
+      if (confirmBtn) setTimeout(function () { confirmBtn.focus(); }, 0);
+    }
+
+    if (confirmBackdrop) {
+      confirmBackdrop.addEventListener("click", function (e) {
+        if (e.target === confirmBackdrop) confirmBackdrop.hidden = true;
+      });
+    }
+    if (confirmBtn) {
+      confirmBtn.addEventListener("click", function () {
+        if (confirmBtn.disabled) return;
+        if (confirmErr) { confirmErr.hidden = true; confirmErr.textContent = ""; }
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = T["settings.upgrade_starting"] || "正在启动升级…";
+        api("POST", "/api/v1/system/upgrade?confirm=true").then(function (data) {
+          if (!data || !data.id) throw { message: T["js.unexpected"] || "bad response" };
+          window.location.href = "/upgrade?task=" + encodeURIComponent(data.id);
+        }).catch(function (ex) {
+          confirmBtn.disabled = false;
+          confirmBtn.textContent = T["settings.upgrade_confirm_btn"] || "确认升级";
+          if (confirmErr) {
+            confirmErr.textContent = ex.message || "error";
+            confirmErr.hidden = false;
+          }
+        });
+      });
+    }
+
     if (checkBtn && out) {
       checkBtn.addEventListener("click", function () {
         checkBtn.disabled = true;
+        out.hidden = true;
         api("GET", "/api/v1/system/update-check").then(function (data) {
           if (!data.checked) {
             out.textContent = T["update.disabled"] || "update check disabled";
           } else if (data.update_available) {
-            // 发现新版本：事实（有新版本 + 链接）放主位
+            // 发现新版本：事实（有新版本 + 发布页链接 + 立即升级入口）放主位
             out.textContent = (T["update.found"] || "new version {latest} (current {current})")
               .replace("{latest}", data.latest).replace("{current}", data.current);
             if (data.release_url && data.release_url.indexOf("https://") === 0) {
@@ -1006,6 +1121,14 @@
               out.appendChild(document.createTextNode(" "));
               out.appendChild(link);
             }
+            var upgradeBtn = document.createElement("button");
+            upgradeBtn.type = "button";
+            upgradeBtn.id = "upgrade-start-btn";
+            upgradeBtn.className = "btn small primary";
+            upgradeBtn.textContent = T["settings.upgrade_btn"] || "立即升级";
+            upgradeBtn.addEventListener("click", function () { openUpgradeConfirm(data.latest); });
+            out.appendChild(document.createTextNode(" "));
+            out.appendChild(upgradeBtn);
           } else {
             out.textContent = (T["update.up_to_date"] || "up to date ({version})")
               .replace("{version}", data.current || data.latest || "");
@@ -1020,10 +1143,784 @@
     }
   }
 
+  /* ---------- 页面：在线升级进度界面 ---------- */
+  function initUpgradePage() {
+    var screen = $("#upgrade-screen");
+    if (!screen) return;
+
+    var taskId = screen.getAttribute("data-task") || "";
+    var progressView = $("#upgrade-progress-view");
+    var doneView = $("#upgrade-done-view");
+    var failedView = $("#upgrade-failed-view");
+    var fill = $("#upgrade-progress-fill");
+    var percent = $("#upgrade-percent");
+    var stageEl = $("#upgrade-stage");
+    var targetEl = $("#upgrade-target-version");
+    var bar = $("#upgrade-progressbar");
+    var stepEls = $all(".upgrade-step", screen);
+    var stages = ["preparing", "checking", "downloading", "verifying", "backing_up", "applying", "restarting"];
+    var startedAt = Date.now();
+    var finished = false;
+    var lastProgress = 0;
+    var pollTimer = null;
+
+    function stageText(stage) {
+      return T["upgrade.stage_" + stage] || stage;
+    }
+    function syncSteps(stage, allDone) {
+      var activeIdx = stages.indexOf(stage);
+      stepEls.forEach(function (li) {
+        var idx = stages.indexOf(li.getAttribute("data-stage"));
+        var isDone = allDone || (activeIdx >= 0 && idx >= 0 && idx < activeIdx);
+        li.classList.toggle("done", isDone);
+        li.classList.toggle("active", !allDone && idx >= 0 && idx === activeIdx);
+      });
+    }
+    function setProgress(pct, stage, waiting) {
+      pct = Math.max(0, Math.min(100, Number(pct) || 0));
+      lastProgress = pct;
+      if (fill) fill.style.width = pct + "%";
+      if (percent) percent.textContent = Math.round(pct) + "%";
+      if (bar) bar.setAttribute("aria-valuenow", String(Math.round(pct)));
+      if (stageEl) {
+        stageEl.textContent = waiting
+          ? (T["upgrade.waiting_restart"] || stageText("restarting"))
+          : stageText(stage);
+      }
+      syncSteps(stage, false);
+    }
+    function leaveTo(url) {
+      if (screen.classList.contains("leaving")) return;
+      screen.classList.add("leaving");
+      setTimeout(function () { window.location.href = url; }, 380);
+    }
+    function showDone(data) {
+      finished = true;
+      if (pollTimer) clearTimeout(pollTimer);
+      var target = data.target_version || data.current_version || "";
+      if (targetEl && target) targetEl.textContent = "v" + target;
+      setProgress(100, "done", false);
+      syncSteps("done", true);
+      if (progressView) progressView.hidden = true;
+      if (failedView) failedView.hidden = true;
+      if (doneView) doneView.hidden = false;
+      var desc = $("#upgrade-done-desc");
+      if (desc) {
+        desc.textContent = (T["upgrade.done_desc"] || "已升级到 v{version}，点击下方按钮进入新系统。")
+          .replace("{version}", target || "—");
+      }
+    }
+    function showFailed(message) {
+      finished = true;
+      if (pollTimer) clearTimeout(pollTimer);
+      if (progressView) progressView.hidden = true;
+      if (doneView) doneView.hidden = true;
+      if (failedView) failedView.hidden = false;
+      var msg = $("#upgrade-error-message");
+      if (msg) msg.textContent = message || T["upgrade.failed_default"] || "upgrade failed";
+    }
+    function render(data) {
+      if (data.target_version && targetEl) targetEl.textContent = "v" + data.target_version;
+      if (data.status === "succeeded") { showDone(data); return; }
+      if (data.status === "failed") { showFailed(data.error); return; }
+      setProgress(data.progress, data.stage || "preparing", false);
+    }
+    function schedule(ms) {
+      if (finished) return;
+      pollTimer = setTimeout(poll, ms);
+    }
+    function poll() {
+      if (finished || !taskId) return;
+      api("GET", "/api/v1/system/upgrade/" + encodeURIComponent(taskId)).then(function (data) {
+        if (finished) return;
+        if (data.status === "succeeded") { render(data); return; }
+        if (data.status === "failed") { render(data); return; }
+        render(data);
+        schedule(500);
+      }).catch(function (ex) {
+        if (finished) return;
+        if (ex && ex.code === 401) return;
+        if (ex && ex.code === 404) { showFailed(ex.message || T["upgrade.task_missing"]); return; }
+        // 服务重启期间网络会短暂中断：保留当前进度并等待新版本就绪。
+        if (Date.now() - startedAt > 120000) {
+          showFailed(T["upgrade.timeout"] || "upgrade timeout");
+          return;
+        }
+        setProgress(Math.max(lastProgress, 92), "restarting", true);
+        schedule(900);
+      });
+    }
+
+    var enterBtn = $("#upgrade-enter-btn");
+    if (enterBtn) enterBtn.addEventListener("click", function () { leaveTo("/"); });
+    var backBtn = $("#upgrade-back-btn");
+    if (backBtn) backBtn.addEventListener("click", function () { leaveTo("/settings"); });
+
+    if (!taskId) {
+      showFailed(T["upgrade.task_missing"]);
+    } else {
+      poll();
+    }
+  }
+
+  /* ---------- 筛选控件自动提交（报表月份/年份选择后立即切换） ---------- */
+  function bindAutoSubmit() {
+    $all("[data-auto-submit]").forEach(function (el) {
+      el.addEventListener("change", function () {
+        var form = el.form || el.closest("form");
+        if (!form) return;
+        if (form.requestSubmit) form.requestSubmit();
+        else form.submit();
+      });
+    });
+  }
+
+  /* ---------- 图表悬浮提示：读取服务端渲染的 <title> 文本，替换为即时提示层 ---------- */
+  function initChartTooltips() {
+    var groups = $all(".chart-row, .chart-col, .chart-point");
+    if (!groups.length) return;
+    groups.forEach(function (group) {
+      var titleEl = null;
+      for (var i = 0; i < group.children.length; i++) {
+        if (group.children[i].tagName.toLowerCase() === "title") { titleEl = group.children[i]; break; }
+      }
+      if (!titleEl) return;
+      var text = titleEl.textContent;
+      group.setAttribute("data-tip", text);
+      group.setAttribute("aria-label", text);
+      titleEl.remove();
+    });
+
+    var tip = document.createElement("div");
+    tip.className = "chart-tooltip";
+    tip.setAttribute("role", "tooltip");
+    document.body.appendChild(tip);
+    var active = null;
+
+    function hide() {
+      tip.classList.remove("show");
+      if (active) active.classList.remove("active");
+      active = null;
+    }
+    function show(group, ev) {
+      var text = group.getAttribute("data-tip");
+      if (!text) return;
+      if (active && active !== group) active.classList.remove("active");
+      active = group;
+      group.classList.add("active");
+      tip.textContent = text;
+      tip.classList.add("show");
+      tip.classList.remove("below");
+      var x = ev.clientX;
+      var y = ev.clientY;
+      tip.style.left = x + "px";
+      tip.style.top = y + "px";
+      var box = tip.getBoundingClientRect();
+      var half = box.width / 2;
+      x = Math.max(half + 8, Math.min(window.innerWidth - half - 8, x));
+      if (y - box.height - 12 < 8) {
+        tip.classList.add("below");
+        tip.style.top = (y + 6) + "px";
+      } else {
+        tip.style.top = y + "px";
+      }
+      tip.style.left = x + "px";
+    }
+
+    document.addEventListener("pointermove", function (e) {
+      var target = e.target && e.target.closest ? e.target.closest(".chart-row, .chart-col, .chart-point") : null;
+      if (!target || !target.closest(".chart-svg")) { hide(); return; }
+      show(target, e);
+    });
+    document.addEventListener("pointerdown", function (e) {
+      var target = e.target && e.target.closest ? e.target.closest(".chart-row, .chart-col, .chart-point") : null;
+      if (!target || !target.closest(".chart-svg")) { hide(); return; }
+      show(target, e);
+    });
+    document.addEventListener("pointerleave", hide);
+    document.addEventListener("scroll", hide, true);
+  }
+
+  /* ---------- 自定义日期 / 月份 / 时间选择面板 ---------- */
+  function initPickers() {
+    var panel = document.createElement("div");
+    panel.className = "picker-panel";
+    panel.hidden = true;
+    panel.setAttribute("role", "dialog");
+    document.body.appendChild(panel);
+    var activeInput = null;
+    var state = null;
+
+    function txt(key, fallback) { return T[key] || fallback; }
+    function pad2(n) { return (n < 10 ? "0" : "") + n; }
+    function todayParts() {
+      var d = new Date();
+      return { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() };
+    }
+    function parseDate(v) {
+      var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || "");
+      return m ? { y: parseInt(m[1], 10), m: parseInt(m[2], 10), d: parseInt(m[3], 10) } : null;
+    }
+    function parseMonth(v) {
+      var m = /^(\d{4})-(\d{2})/.exec(v || "");
+      return m ? { y: parseInt(m[1], 10), m: parseInt(m[2], 10) } : null;
+    }
+    function parseTime(v) {
+      var m = /^(\d{1,2}):(\d{2})/.exec(v || "");
+      return m ? { h: parseInt(m[1], 10), mi: parseInt(m[2], 10) } : null;
+    }
+    function modeOf(input) {
+      if (input.type === "month") return "month";
+      if (input.type === "time") return "time";
+      return "date";
+    }
+    function emit(input) {
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    function el(tag, cls, text) {
+      var node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined && text !== null) node.textContent = text;
+      return node;
+    }
+    function button(cls, text) {
+      var b = el("button", cls, text);
+      b.type = "button";
+      return b;
+    }
+    function position() {
+      if (!activeInput || panel.hidden) return;
+      var rect = activeInput.getBoundingClientRect();
+      var pw = panel.offsetWidth;
+      var ph = panel.offsetHeight;
+      var left = rect.left;
+      if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
+      if (left < 8) left = 8;
+      var top = rect.bottom + 6;
+      if (top + ph > window.innerHeight - 8 && rect.top - ph - 6 >= 8) top = rect.top - ph - 6;
+      if (top < 8) top = 8;
+      panel.style.left = Math.round(left) + "px";
+      panel.style.top = Math.round(top) + "px";
+    }
+    function close() {
+      if (!panel.hidden) {
+        panel.hidden = true;
+        panel.innerHTML = "";
+      }
+      if (activeInput) activeInput.removeAttribute("aria-expanded");
+      activeInput = null;
+      state = null;
+    }
+    function applyValue(value) {
+      if (!activeInput) return;
+      var input = activeInput;
+      input.value = value;
+      emit(input);
+      close();
+    }
+    function buildHead(onPrev, onNext, prevLabel, nextLabel, titleNodes) {
+      var head = el("div", "picker-head");
+      var prev = button("picker-nav", "‹");
+      prev.setAttribute("aria-label", prevLabel);
+      prev.addEventListener("click", onPrev);
+      var next = button("picker-nav", "›");
+      next.setAttribute("aria-label", nextLabel);
+      next.addEventListener("click", onNext);
+      var title = el("div", "picker-head-title");
+      titleNodes.forEach(function (node) { title.appendChild(node); });
+      head.appendChild(prev);
+      head.appendChild(title);
+      head.appendChild(next);
+      return head;
+    }
+    function yearSelect(year, onChange) {
+      var select = el("select");
+      select.setAttribute("aria-label", txt("picker.header_year", "{y}年").replace("{y}", ""));
+      var base = new Date().getFullYear();
+      var startY = Math.min(base - 20, year - 5);
+      var endY = Math.max(base + 10, year + 5);
+      for (var y = startY; y <= endY; y++) {
+        var opt = el("option", null, txt("picker.header_year", "{y}年").replace("{y}", y));
+        opt.value = String(y);
+        if (y === year) opt.selected = true;
+        select.appendChild(opt);
+      }
+      select.addEventListener("change", function () { onChange(parseInt(select.value, 10)); });
+      return select;
+    }
+    function monthSelect(month, onChange) {
+      var select = el("select");
+      select.setAttribute("aria-label", txt("picker.header_month", "选择月份"));
+      for (var m = 1; m <= 12; m++) {
+        var opt = el("option", null, txt("picker.month_fmt", "{m}月").replace("{m}", m));
+        opt.value = String(m);
+        if (m === month) opt.selected = true;
+        select.appendChild(opt);
+      }
+      select.addEventListener("change", function () { onChange(parseInt(select.value, 10)); });
+      return select;
+    }
+    function buildFoot(leftNodes, rightNodes) {
+      var foot = el("div", "picker-foot");
+      var left = el("div", "picker-foot-group");
+      var right = el("div", "picker-foot-group");
+      leftNodes.forEach(function (n) { left.appendChild(n); });
+      rightNodes.forEach(function (n) { right.appendChild(n); });
+      foot.appendChild(left);
+      foot.appendChild(right);
+      return foot;
+    }
+    function linkButton(text, cls, onClick) {
+      var b = button("picker-link" + (cls ? " " + cls : ""), text);
+      b.addEventListener("click", onClick);
+      return b;
+    }
+
+    function shiftMonth(delta) {
+      var total = state.viewY * 12 + (state.viewM - 1) + delta;
+      state.viewY = Math.floor(total / 12);
+      state.viewM = total - state.viewY * 12 + 1;
+      renderDate();
+    }
+    function renderDate() {
+      panel.innerHTML = "";
+      var ySel = yearSelect(state.viewY, function (y) { state.viewY = y; renderDate(); });
+      var mSel = monthSelect(state.viewM, function (m) { state.viewM = m; renderDate(); });
+      panel.appendChild(buildHead(
+        function () { shiftMonth(-1); },
+        function () { shiftMonth(1); },
+        txt("picker.prev_month", "上个月"),
+        txt("picker.next_month", "下个月"),
+        [ySel, mSel]
+      ));
+      var weekdays = el("div", "picker-weekdays");
+      txt("picker.weekdays", "一,二,三,四,五,六,日").split(",").forEach(function (w) {
+        weekdays.appendChild(el("span", null, w.trim()));
+      });
+      panel.appendChild(weekdays);
+      var grid = el("div", "picker-days");
+      var today = todayParts();
+      var sel = state.selected;
+      var first = new Date(state.viewY, state.viewM - 1, 1);
+      var offset = (first.getDay() + 6) % 7;
+      for (var i = 0; i < 42; i++) {
+        var cur = new Date(state.viewY, state.viewM - 1, 1 - offset + i);
+        var y = cur.getFullYear();
+        var m = cur.getMonth() + 1;
+        var d = cur.getDate();
+        var iso = y + "-" + pad2(m) + "-" + pad2(d);
+        var cls = "picker-day";
+        if (y !== state.viewY || m !== state.viewM) cls += " other";
+        if (y === today.y && m === today.m && d === today.d) cls += " today";
+        if (sel && y === sel.y && m === sel.m && d === sel.d) cls += " selected";
+        var dayBtn = button(cls, String(d));
+        dayBtn.setAttribute("data-date", iso);
+        dayBtn.setAttribute("aria-label", iso);
+        dayBtn.addEventListener("click", function () {
+          applyValue(this.getAttribute("data-date"));
+        });
+        grid.appendChild(dayBtn);
+      }
+      panel.appendChild(grid);
+      var now = todayParts();
+      panel.appendChild(buildFoot(
+        [linkButton(txt("picker.today", "今天"), "", function () {
+          applyValue(now.y + "-" + pad2(now.m) + "-" + pad2(now.d));
+        })],
+        [linkButton(txt("picker.clear", "清除"), "muted", function () { applyValue(""); })]
+      ));
+      position();
+    }
+    function renderMonth() {
+      panel.innerHTML = "";
+      var ySel = yearSelect(state.viewY, function (y) { state.viewY = y; renderMonth(); });
+      panel.appendChild(buildHead(
+        function () { state.viewY -= 1; renderMonth(); },
+        function () { state.viewY += 1; renderMonth(); },
+        txt("picker.prev_year", "上一年"),
+        txt("picker.next_year", "下一年"),
+        [ySel]
+      ));
+      var grid = el("div", "picker-months");
+      var today = todayParts();
+      for (var m = 1; m <= 12; m++) {
+        var cls = "picker-month";
+        if (state.selected && state.selected.y === state.viewY && state.selected.m === m) cls += " selected";
+        if (today.y === state.viewY && today.m === m) cls += " today";
+        var mBtn = button(cls, txt("picker.month_fmt", "{m}月").replace("{m}", m));
+        (function (month) {
+          mBtn.addEventListener("click", function () {
+            applyValue(state.viewY + "-" + pad2(month));
+          });
+        })(m);
+        grid.appendChild(mBtn);
+      }
+      panel.appendChild(grid);
+      var now = todayParts();
+      panel.appendChild(buildFoot(
+        [linkButton(txt("picker.this_month", "本月"), "", function () {
+          applyValue(now.y + "-" + pad2(now.m));
+        })],
+        [linkButton(txt("picker.clear", "清除"), "muted", function () { applyValue(""); })]
+      ));
+      position();
+    }
+    var timeValueEl = null;
+    var hourButtons = [];
+    var minuteButtons = [];
+    function syncTime() {
+      if (!state) return;
+      if (timeValueEl) timeValueEl.textContent = pad2(state.pendingH) + ":" + pad2(state.pendingMi);
+      hourButtons.forEach(function (b, idx) { b.classList.toggle("selected", idx === state.pendingH); });
+      minuteButtons.forEach(function (b, idx) { b.classList.toggle("selected", idx === state.pendingMi); });
+    }
+    function buildTimeList(unit, count, getValue, onPick) {
+      var col = el("div", "picker-time-col");
+      col.appendChild(el("span", null, txt(unit === "hour" ? "picker.hour" : "picker.minute", unit === "hour" ? "时" : "分")));
+      var list = el("div", "picker-time-list");
+      list.setAttribute("data-unit", unit);
+      var buttons = [];
+      for (var i = 0; i < count; i++) {
+        var item = button("picker-time-item", pad2(i));
+        item.setAttribute("aria-label", pad2(i));
+        item.addEventListener("click", (function (val) { return function () { onPick(val); }; })(i));
+        list.appendChild(item);
+        buttons.push(item);
+      }
+      col.appendChild(list);
+      return { col: col, list: list, buttons: buttons };
+    }
+    function renderTime() {
+      panel.innerHTML = "";
+      timeValueEl = el("span", "picker-time-value", pad2(state.pendingH) + ":" + pad2(state.pendingMi));
+      var head = el("div", "picker-head");
+      var title = el("div", "picker-head-title", txt("picker.header_time", "选择时间"));
+      head.appendChild(title);
+      head.appendChild(timeValueEl);
+      panel.appendChild(head);
+      var cols = el("div", "picker-time-cols");
+      var hours = buildTimeList("hour", 24, null, function (val) { state.pendingH = val; syncTime(); });
+      var minutes = buildTimeList("minute", 60, null, function (val) { state.pendingMi = val; syncTime(); });
+      hourButtons = hours.buttons;
+      minuteButtons = minutes.buttons;
+      cols.appendChild(hours.col);
+      cols.appendChild(minutes.col);
+      panel.appendChild(cols);
+      panel.appendChild(buildFoot(
+        [
+          linkButton(txt("picker.now", "现在"), "", function () {
+            var d = new Date();
+            applyValue(pad2(d.getHours()) + ":" + pad2(d.getMinutes()));
+          }),
+          linkButton(txt("picker.clear", "清除"), "muted", function () { applyValue(""); })
+        ],
+        [
+          linkButton(txt("picker.confirm", "确定"), "confirm", function () {
+            applyValue(pad2(state.pendingH) + ":" + pad2(state.pendingMi));
+          })
+        ]
+      ));
+      syncTime();
+      // 打开时把选中项滚动到列中间，避免长时间列表看不到当前值
+      function center(list, index) {
+        var item = list.children[index];
+        if (item) list.scrollTop = Math.max(0, item.offsetTop - list.clientHeight / 2 + item.offsetHeight / 2);
+      }
+      center(hours.list, state.pendingH);
+      center(minutes.list, state.pendingMi);
+      position();
+    }
+
+    function open(input) {
+      if (!input || input.disabled) return;
+      if (activeInput === input && !panel.hidden) { close(); return; }
+      if (activeInput) activeInput.removeAttribute("aria-expanded");
+      activeInput = input;
+      input.setAttribute("aria-expanded", "true");
+      var mode = modeOf(input);
+      panel.className = "picker-panel" + (mode === "time" ? " picker-time" : "");
+      panel.hidden = false;
+      panel.innerHTML = "";
+      if (mode === "date") {
+        var sel = parseDate(input.value) || todayParts();
+        state = { mode: "date", viewY: sel.y, viewM: sel.m, selected: parseDate(input.value) };
+        renderDate();
+      } else if (mode === "month") {
+        var selM = parseMonth(input.value) || todayParts();
+        state = { mode: "month", viewY: selM.y, selected: parseMonth(input.value) };
+        renderMonth();
+      } else {
+        var now = new Date();
+        var t = parseTime(input.value) || { h: now.getHours(), mi: now.getMinutes() };
+        state = { mode: "time", pendingH: t.h, pendingMi: t.mi };
+        renderTime();
+      }
+      position();
+    }
+
+    var pickerSelector = 'input[type="date"], input[type="month"], input[type="time"]';
+    document.addEventListener("click", function (e) {
+      var input = e.target && e.target.closest ? e.target.closest(pickerSelector) : null;
+      if (!input) return;
+      e.preventDefault();
+      open(input);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !panel.hidden) { close(); return; }
+      var input = e.target && e.target.closest ? e.target.closest(pickerSelector) : null;
+      if (!input) return;
+      if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown" || e.key === "F4" || (e.altKey && e.key === "ArrowDown")) {
+        e.preventDefault();
+        open(input);
+      }
+    });
+    document.addEventListener("pointerdown", function (e) {
+      if (panel.hidden) return;
+      if (e.target && e.target.closest && e.target.closest(".select-panel")) return;
+      if (panel.contains(e.target)) return;
+      if (activeInput && e.target === activeInput) return;
+      close();
+    });
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", function (e) {
+      if (panel.hidden) return;
+      var target = e.target;
+      if (target && target.nodeType === 1 && panel.contains(target)) return;
+      position();
+    }, true);
+  }
+
+  /* ---------- 自定义下拉选择面板（替换原生 select 弹层） ---------- */
+  function initSelects() {
+    var panel = document.createElement("div");
+    panel.className = "select-panel";
+    panel.id = "custom-select-panel";
+    panel.hidden = true;
+    panel.setAttribute("role", "listbox");
+    document.body.appendChild(panel);
+
+    var activeSelect = null;
+    var optionEls = [];
+    var activeIndex = -1;
+    var typeBuffer = "";
+    var typeTime = 0;
+
+    function optionsOf(select) {
+      var result = [];
+      for (var i = 0; i < select.options.length; i++) {
+        var opt = select.options[i];
+        result.push(opt);
+      }
+      return result;
+    }
+    function enabledIndex(from, step) {
+      var idx = from;
+      while (idx >= 0 && idx < optionEls.length) {
+        if (!optionEls[idx].classList.contains("disabled")) return idx;
+        idx += step;
+      }
+      return -1;
+    }
+    function setActive(idx, scroll) {
+      if (idx < 0 || idx >= optionEls.length) return;
+      activeIndex = idx;
+      optionEls.forEach(function (el, i) { el.classList.toggle("active", i === idx); });
+      if (activeSelect) activeSelect.setAttribute("aria-activedescendant", optionEls[idx].id);
+      if (scroll && optionEls[idx].scrollIntoView) {
+        optionEls[idx].scrollIntoView({ block: "nearest" });
+      }
+    }
+    function close() {
+      if (!panel.hidden) {
+        panel.hidden = true;
+        panel.innerHTML = "";
+      }
+      if (activeSelect) {
+        activeSelect.removeAttribute("aria-expanded");
+        activeSelect.removeAttribute("aria-activedescendant");
+      }
+      activeSelect = null;
+      optionEls = [];
+      activeIndex = -1;
+    }
+    function position() {
+      if (!activeSelect || panel.hidden) return;
+      if (!document.body.contains(activeSelect)) { close(); return; }
+      var rect = activeSelect.getBoundingClientRect();
+      var pw = panel.offsetWidth;
+      var ph = panel.offsetHeight;
+      var left = rect.left;
+      if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
+      if (left < 8) left = 8;
+      var top = rect.bottom + 6;
+      if (top + ph > window.innerHeight - 8 && rect.top - ph - 6 >= 8) top = rect.top - ph - 6;
+      if (top < 8) top = 8;
+      panel.style.left = Math.round(left) + "px";
+      panel.style.top = Math.round(top) + "px";
+    }
+    function open(select, preferDir) {
+      if (!select || select.disabled || select.multiple || (select.size && select.size > 1)) return;
+      if (activeSelect === select && !panel.hidden) { close(); return; }
+      close();
+      activeSelect = select;
+      select.setAttribute("aria-expanded", "true");
+      optionEls = [];
+      panel.innerHTML = "";
+      var all = optionsOf(select);
+      var selectedIdx = -1;
+      for (var i = 0; i < all.length; i++) {
+        var opt = all[i];
+        var item = document.createElement("div");
+        item.className = "select-option" + (opt.disabled ? " disabled" : "") +
+          (opt.selected ? " selected" : "");
+        item.id = "custom-select-option-" + i;
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", opt.selected ? "true" : "false");
+        if (opt.disabled) item.setAttribute("aria-disabled", "true");
+        var label = document.createElement("span");
+        label.className = "select-option-label";
+        label.textContent = opt.textContent.replace(/\s+/g, " ").trim();
+        item.appendChild(label);
+        item.setAttribute("data-index", String(i));
+        panel.appendChild(item);
+        optionEls.push(item);
+        if (opt.selected) selectedIdx = i;
+      }
+      if (!optionEls.length) return;
+      panel.style.minWidth = Math.max(120, Math.round(select.getBoundingClientRect().width)) + "px";
+      panel.hidden = false;
+      var start = selectedIdx;
+      if (start < 0 || optionEls[start].classList.contains("disabled")) {
+        start = enabledIndex(0, 1);
+      }
+      if (preferDir === "last") start = enabledIndex(optionEls.length - 1, -1);
+      if (start >= 0) setActive(start, true);
+      position();
+      try { select.focus({ preventScroll: true }); } catch (e) { select.focus(); }
+    }
+    function choose(idx) {
+      var select = activeSelect;
+      if (!select || idx < 0 || idx >= optionEls.length) return;
+      var item = optionEls[idx];
+      if (item.classList.contains("disabled")) return;
+      var opt = select.options[parseInt(item.getAttribute("data-index"), 10)];
+      if (!opt) return;
+      var changed = select.value !== opt.value;
+      close();
+      if (changed) {
+        select.value = opt.value;
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      try { select.focus({ preventScroll: true }); } catch (e) { select.focus(); }
+    }
+    function optionFromTarget(target) {
+      return target && target.closest ? target.closest(".select-option") : null;
+    }
+    function typingJump(key) {
+      var now = Date.now();
+      if (now - typeTime > 600) typeBuffer = "";
+      typeTime = now;
+      typeBuffer += key.toLowerCase();
+      for (var step = 1; step <= optionEls.length; step++) {
+        var idx = (Math.max(activeIndex, 0) + step) % optionEls.length;
+        if (optionEls[idx].classList.contains("disabled")) continue;
+        var label = optionEls[idx].querySelector(".select-option-label").textContent.toLowerCase();
+        if (label.indexOf(typeBuffer) === 0) { setActive(idx, true); return; }
+      }
+    }
+
+    // 鼠标/触控：拦截原生弹层并打开统一风格面板。
+    document.addEventListener("pointerdown", function (e) {
+      var target = e.target;
+      if (!target || !target.closest) return;
+      if (panel.contains(target)) {
+        var item = optionFromTarget(target);
+        e.preventDefault();
+        e.stopPropagation();
+        if (item) choose(parseInt(item.getAttribute("data-index"), 10));
+        return;
+      }
+      var select = target.closest("select");
+      if (select) {
+        if (select.disabled) return;
+        e.preventDefault();
+        open(select);
+        return;
+      }
+      if (!panel.hidden) close();
+    }, true);
+
+    // 键盘：保留原生 select 的表单语义与焦点，面板选项由本脚本驱动。
+    document.addEventListener("click", function (e) {
+      var select = e.target && e.target.closest ? e.target.closest("select") : null;
+      if (!select || select.disabled) return;
+      e.preventDefault();
+      if (activeSelect !== select) open(select);
+    }, true);
+
+    document.addEventListener("keydown", function (e) {
+      var select = e.target && e.target.closest ? e.target.closest("select") : null;
+      if (!select || select.disabled) return;
+      var isOpen = activeSelect === select && !panel.hidden;
+      var key = e.key;
+      if (!isOpen) {
+        if (key === "Enter" || key === " " || key === "ArrowDown" || key === "ArrowUp" ||
+            key === "F4" || (e.altKey && key === "ArrowDown")) {
+          e.preventDefault();
+          open(select, key === "ArrowUp" ? "last" : "");
+        }
+        return;
+      }
+      if (key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        return;
+      }
+      if (key === "Tab") { close(); return; }
+      if (key === "ArrowDown" || key === "ArrowUp") {
+        e.preventDefault();
+        var step = key === "ArrowDown" ? 1 : -1;
+        var next = enabledIndex(activeIndex + step, step);
+        if (next >= 0) setActive(next, true);
+      } else if (key === "Home") {
+        e.preventDefault();
+        var first = enabledIndex(0, 1);
+        if (first >= 0) setActive(first, true);
+      } else if (key === "End") {
+        e.preventDefault();
+        var last = enabledIndex(optionEls.length - 1, -1);
+        if (last >= 0) setActive(last, true);
+      } else if (key === "Enter" || key === " ") {
+        e.preventDefault();
+        if (activeIndex >= 0) choose(activeIndex);
+      } else if (key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        typingJump(key);
+      }
+    }, true);
+
+    window.addEventListener("resize", function () {
+      if (!panel.hidden) position();
+    });
+    window.addEventListener("scroll", function (e) {
+      if (panel.hidden) return;
+      var target = e.target;
+      if (target && target.nodeType === 1 && panel.contains(target)) return;
+      position();
+    }, true);
+  }
+
   /* ---------- 启动 ---------- */
   document.addEventListener("DOMContentLoaded", function () {
+    initTheme();
     bindDrawerControls();
     bindGenericActions();
+    bindAutoSubmit();
+    initChartTooltips();
+    initPickers();
+    initSelects();
     initPasswordModal();
     var page = document.body.getAttribute("data-page");
     if (page === "login") initLogin();
@@ -1038,5 +1935,6 @@
     if (page === "backup") initBackup();
     if (page === "accounts") initAccounts();
     if (page === "settings") initSettings();
+    if (page === "upgrade") initUpgradePage();
   });
 })();

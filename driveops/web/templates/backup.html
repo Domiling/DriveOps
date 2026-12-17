@@ -2,6 +2,7 @@
 {% block page_id %}backup{% endblock %}
 {% block page_title %}{{ t('backup.title') }}{% endblock %}
 {% block content %}
+<div class="split-grid">
 <section class="panel">
   <div class="panel-head">{{ t('backup.export_title') }}</div>
   <p class="muted">{{ t('backup.export_desc') }}</p>
@@ -14,10 +15,11 @@
   <form id="backup-import-form" class="stack backup-import">
     <label>{{ t('backup.import_file') }}
       <input type="file" id="backup-import-file" accept=".db,application/octet-stream" required></label>
-    <label class="check"><input type="checkbox" id="backup-import-confirm"> {{ t('backup.import_confirm') }}</label>
+    <label class="check"><input type="checkbox" id="backup-import-confirm"><span>{{ t('backup.import_confirm') }}</span></label>
     <div class="form-actions">
       <button type="submit" class="btn danger" id="backup-import-btn" disabled>{{ t('backup.import_btn') }}</button>
     </div>
   </form>
 </section>
+</div>
 {% endblock %}

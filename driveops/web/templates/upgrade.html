@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_theme_toggle.html" import theme_toggle %}
+{% block title %}{{ t('upgrade.title') }} · {{ app_name }}{% endblock %}
+{% block page_id %}upgrade{% endblock %}
+{% block layout %}
+<div class="upgrade-screen" id="upgrade-screen" data-task="{{ task_id }}">
+  <div class="upgrade-ambient" aria-hidden="true">
+    <span class="upgrade-orb upgrade-orb-one"></span>
+    <span class="upgrade-orb upgrade-orb-two"></span>
+  </div>
+  <div class="upgrade-topbar">{{ theme_toggle() }}</div>
+  <main class="upgrade-card" id="upgrade-card" aria-live="polite">
+    <div class="upgrade-brand"><span class="brand-mark">D</span><span class="brand-name">{{ app_name }}</span></div>
+
+    <div id="upgrade-progress-view">
+      <div class="upgrade-visual" aria-hidden="true">
+        <div class="upgrade-spinner"></div>
+        <div class="upgrade-spinner-core">D</div>
+      </div>
+      <h1 class="upgrade-heading">{{ t('upgrade.title') }}</h1>
+      <p class="upgrade-sub">{{ t('upgrade.subtitle') }}</p>
+      <div class="upgrade-versions">
+        <span>{{ t('upgrade.current_version') }} <code>v{{ version }}</code></span>
+        <span class="upgrade-version-arrow" aria-hidden="true">→</span>
+        <span>{{ t('upgrade.target_version') }} <code id="upgrade-target-version">—</code></span>
+      </div>
+      <div class="upgrade-progress-row">
+        <div class="upgrade-progress-track" id="upgrade-progressbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="upgrade-progress-fill" id="upgrade-progress-fill"></div>
+        </div>
+        <span class="upgrade-percent" id="upgrade-percent">0%</span>
+      </div>
+      <p class="upgrade-stage" id="upgrade-stage">{{ t('upgrade.stage_preparing') }}</p>
+      <ol class="upgrade-steps" id="upgrade-steps">
+        {% for key in ['preparing', 'checking', 'downloading', 'verifying', 'backing_up', 'applying', 'restarting'] %}
+        <li class="upgrade-step" data-stage="{{ key }}">
+          <span class="upgrade-step-dot" aria-hidden="true"></span>
+          <span class="upgrade-step-label">{{ t('upgrade.stage_' ~ key) }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+
+    <div id="upgrade-done-view" class="upgrade-result upgrade-result-success" hidden>
+      <div class="upgrade-success-mark" aria-hidden="true">
+        <svg viewBox="0 0 52 52" aria-hidden="true">
+          <circle cx="26" cy="26" r="23"></circle>
+          <path d="M15 27.5 22.5 35 38 18.5"></path>
+        </svg>
+      </div>
+      <h1 class="upgrade-heading">{{ t('upgrade.done_title') }}</h1>
+      <p class="upgrade-result-text" id="upgrade-done-desc"></p>
+      <button type="button" class="btn primary upgrade-action-btn" id="upgrade-enter-btn">{{ t('upgrade.enter_system') }}</button>
+    </div>
+
+    <div id="upgrade-failed-view" class="upgrade-result upgrade-result-failed" hidden>
+      <div class="upgrade-error-mark" aria-hidden="true">!</div>
+      <h1 class="upgrade-heading">{{ t('upgrade.failed_title') }}</h1>
+      <p class="upgrade-result-text" id="upgrade-error-message"></p>
+      <button type="button" class="btn upgrade-action-btn" id="upgrade-back-btn">{{ t('upgrade.back_settings') }}</button>
+    </div>
+  </main>
+</div>
+{% endblock %}

@@ -2,6 +2,7 @@
 {% block page_id %}settings{% endblock %}
 {% block page_title %}{{ t('settings.title') }}{% endblock %}
 {% block content %}
+<div class="split-grid">
 <section class="panel">
   <div class="panel-head">{{ t('settings.timezone_title') }}</div>
   <p class="muted">{{ t('settings.timezone_desc') }}</p>
@@ -46,4 +47,21 @@
   </div>
   <p id="update-check-result" class="muted" hidden></p>
 </section>
+</div>
+
+<div class="modal-backdrop" id="upgrade-confirm-backdrop" hidden>
+  <div class="modal upgrade-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-confirm-title">
+    <div class="modal-head">
+      <span id="upgrade-confirm-title">{{ t('settings.upgrade_confirm_title', version='…') }}</span>
+      <button type="button" class="icon-btn" data-close-modal aria-label="{{ t('common.close') }}">✕</button>
+    </div>
+    <p class="muted">{{ t('settings.upgrade_confirm_desc') }}</p>
+    <p class="dup-warning upgrade-confirm-warn">{{ t('settings.upgrade_confirm_warn') }}</p>
+    <div class="form-err" id="upgrade-confirm-err" hidden></div>
+    <div class="form-actions">
+      <button type="button" class="btn" data-close-modal>{{ t('common.cancel') }}</button>
+      <button type="button" class="btn primary" id="upgrade-confirm-btn">{{ t('settings.upgrade_confirm_btn') }}</button>
+    </div>
+  </div>
+</div>
 {% endblock %}

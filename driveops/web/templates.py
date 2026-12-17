@@ -2,18 +2,37 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
 
 from .. import i18n
 from ..money import format_minor
+from ..timeutil import format_local_timestamp
 from ..version import APP_NAME, __version__
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def _asset_version() -> str:
+    """静态资源内容摘要：版本号不变时，改动 CSS/JS 也能让浏览器绕过旧缓存。"""
+    digest = hashlib.sha1()
+    for name in ("app.css", "app.js"):
+        path = STATIC_DIR / name
+        try:
+            digest.update(path.read_bytes())
+        except OSError:
+            digest.update(__version__.encode("utf-8"))
+        digest.update(b"|")
+    return f"{__version__}-{digest.hexdigest()[:10]}"
+
+
+ASSET_VERSION = _asset_version()
 
 
 def _minutes(value: str) -> int:
@@ -48,11 +67,25 @@ def _pretty_json(value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+@pass_context
+def _localtime(ctx, value) -> str:
+    """模板过滤器：把 UTC 时间戳按当前生效时区显示为常见本地格式。"""
+    # 注意：API 与数据库仍保留 UTC ISO-8601 原值。
+    tz = None
+    request = ctx.get("request")
+    if request is not None:
+        cfg = getattr(getattr(request, "app", None), "state", None)
+        cfg = getattr(cfg, "config", None)
+        tz = getattr(cfg, "_tz", None)
+    return format_local_timestamp(value, tz)
+
+
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.globals.update(
     t=i18n.t,
     app_name=APP_NAME,
     version=__version__,
+    asset_version=ASSET_VERSION,
 )
 templates.env.filters.update(
     money=_money,
@@ -60,6 +93,7 @@ templates.env.filters.update(
     hours=_hours,
     minutes=_minutes,
     pretty=_pretty_json,
+    localtime=_localtime,
 )
 
 

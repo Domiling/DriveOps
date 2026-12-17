@@ -155,6 +155,153 @@ def test_static_assets_served(client):
     assert js.status_code == 200
 
 
+def test_layout_shell_and_controls_are_unified(client, authed):
+    css = client.get("/static/app.css").text
+    assert "--content-max: 1320px" in css
+    assert "--control-h: 36px" in css
+    assert "scrollbar-gutter: stable" in css
+    assert ".topbar-inner" in css
+    assert ".toolbar-actions" in css
+    assert ".split-grid" in css
+    assert ".stat-grid-dashboard" in css
+    assert ".stat-grid-report" in css
+    assert ".chart-tooltip" in css
+    assert ".token-create-row" in css
+    assert ".picker-panel" in css and ".picker-days" in css and ".picker-time-list" in css
+    assert 'input[type="checkbox"]' in css and "appearance: none" in css
+    assert 'input[type="date"]::-webkit-calendar-picker-indicator' in css
+    assert 'input[type="time"]::-webkit-calendar-picker-indicator' in css
+    assert 'input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"])' in css
+
+    js = client.get("/static/app.js").text
+    assert "function initPickers" in js
+    assert "picker-panel" in js and "renderDate" in js and "renderTime" in js and "renderMonth" in js
+    home = client.get("/")
+    assert home.status_code == 200
+    assert 'class="topbar-inner"' in home.text
+    for key in ("picker.today", "picker.clear", "picker.now", "picker.confirm", "picker.weekdays"):
+        assert f'"{key}"' in home.text
+
+    for path in ("/shifts", "/orders", "/expenses", "/cards", "/platforms"):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert 'class="toolbar-actions"' in page.text, path
+
+    for path in ("/settings", "/backup", "/accounts"):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert 'class="split-grid"' in page.text, path
+
+    assert 'class="stat-grid stat-grid-dashboard"' in home.text
+    assert 'class="todo-dot"' in home.text
+    assert 'class="token-create-row"' in client.get("/accounts").text
+    monthly = client.get("/reports?tab=monthly")
+    assert 'class="stat-grid stat-grid-report"' in monthly.text
+    assert "data-auto-submit" in monthly.text
+    yearly = client.get("/reports?tab=yearly")
+    assert "data-auto-submit" in yearly.text
+
+
+def test_light_dark_theme_tokens_and_toggle(client, authed, app):
+    """语义化设计变量、暗色主题覆盖与主题切换按钮均有服务端输出。"""
+    css = client.get("/static/app.css").text
+    assert ':root[data-theme="dark"]' in css
+    assert "--color-scheme: dark" in css
+    assert ".chart-stop-pos-a" in css and "stop-color: var(--chart-bar-from)" in css
+    assert ".btn.danger.ghost:hover" in css
+    assert ".icon-btn.nav-toggle { display: none; }" in css
+    assert ".theme-toggle .theme-icon-sun { display: none; }" in css
+    assert ':root[data-theme="dark"] .theme-toggle .theme-icon-moon { display: none; }' in css
+    assert "--icon-calendar" in css and "--icon-chevron" in css
+    assert ".select-panel" in css and ".select-option.selected" in css
+    assert "appearance: none" in css
+    assert "--selection-bg" in css and "::selection { background: var(--selection-bg); color: var(--selection-fg); }" in css
+    assert ":where(a, button, .btn" in css and ":focus-visible" in css
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert 'name="color-scheme" content="light dark"' in home.text
+    assert 'localStorage.getItem("driveops_theme")' in home.text
+    assert 'data-action="toggle-theme"' in home.text
+    assert 'aria-pressed="false"' in home.text
+    assert "theme-icon-sun" in home.text and "theme-icon-moon" in home.text
+
+    from starlette.testclient import TestClient
+    with TestClient(app) as anon:
+        login = anon.get("/login")
+        assert login.status_code == 200
+        assert 'data-action="toggle-theme"' in login.text
+        assert "auth-theme-toggle" in login.text
+
+    js = client.get("/static/app.js").text
+    assert "function initTheme" in js
+    assert "function applyTheme" in js
+    assert "driveops_theme" in js
+    assert "prefers-color-scheme: dark" in js
+    assert "function initSelects" in js
+    assert "custom-select-panel" in js and "select-option-label" in js
+    assert "aria-activedescendant" in js
+
+    from driveops import i18n
+    for key in ("theme.to_dark", "theme.to_light"):
+        assert key in i18n.ZH
+
+
+def test_ui_polish_regressions(client, authed):
+    """工具栏单行布局、按钮/代码字体、更新结果间距、账号按钮与时间显示回归。"""
+    import re
+
+    css = client.get("/static/app.css").text
+    assert "button, input, select, textarea { font-family: inherit; }" in css
+    assert "code {" in css and "font-family: inherit" in css
+    assert 'input[type="number"]::-webkit-inner-spin-button' in css
+    assert ".toolbar {" in css and "flex-wrap: nowrap; min-width: 0; overflow-x: auto;" in css
+    assert ".filters { display: flex; align-items: center; gap: 8px 10px; flex-wrap: nowrap;" in css
+    assert ".toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex: 0 0 auto; margin-left: auto; }" in css
+    assert "#update-check-result" in css and "margin: 12px 0 0; padding: 10px 12px;" in css
+
+    accounts = client.get("/accounts")
+    assert accounts.status_code == 200
+    assert 'class="btn" data-action="logout-others"' in accounts.text
+    assert 'class="btn ghost" data-action="logout-others"' not in accounts.text
+    assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", accounts.text)
+
+    home = client.get("/")
+    assert home.status_code == 200
+    # 平台字典仅保留侧栏入口，不再重复出现在工作台快捷入口
+    assert home.text.count('href="/platforms"') == 1
+
+
+def test_empty_filter_submissions_do_not_error(client, authed):
+    """所有筛选表单在未填写任何内容时直接点击「筛选」都必须正常返回列表页。"""
+    urls = [
+        "/shifts?date_from=&date_to=&direction=desc",
+        "/orders?date_from=&date_to=&shift_date=&platform=&kw=&status=&sort=shift_date&direction=desc",
+        "/expenses?date_from=&date_to=&shift_date=&category=&kw=&sort=date&direction=desc",
+        "/cards?platform=&card_type=&status=&kw=",
+        "/platforms?kw=",
+        "/trash?entity=&kw=",
+        "/audit?action=&username=&date_from=&date_to=",
+        "/reports?tab=monthly&month=",
+        "/reports?tab=yearly&year=",
+        "/reports?tab=efficiency&year=",
+    ]
+    for url in urls:
+        page = client.get(url)
+        assert page.status_code == 200, url
+        assert "application/json" not in page.headers["content-type"], url
+
+
+def test_accounts_username_and_sessions_ui(client, authed):
+    page = client.get("/accounts")
+    assert page.status_code == 200
+    assert 'data-action="change-username"' in page.text
+    assert 'id="username-backdrop"' in page.text
+    assert 'id="username-form"' in page.text
+    assert "修改用户名" in page.text
+    assert "共 1 个活跃会话" in page.text
+
+
 def test_unknown_page_returns_404(client, authed):
     assert client.get("/no-such-page").status_code == 404
 

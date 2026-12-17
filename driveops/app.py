@@ -37,7 +37,7 @@ from .api.deps import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, UNSAFE_METHODS, 
 from .api.response import error_response, server_error_response
 from .config import Config, load_config
 from .security import constant_time_equals, new_csrf_token
-from .services import settings
+from .services import settings, upgrade
 from .version import APP_NAME, __version__
 from .web.routes import router as web_router
 from .web.templates import STATIC_DIR, templates
@@ -85,6 +85,11 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 header = request.headers.get(CSRF_HEADER)
                 if not cookie or not header or not constant_time_equals(cookie, header):
                     return csrf_error_response()
+            # 升级执行期间拒绝并发业务写入（升级端点自身除外，用于返回进度/冲突提示）。
+            if (path.startswith("/api/v1/")
+                    and path != "/api/v1/system/upgrade"
+                    and upgrade.is_upgrade_running()):
+                return error_response(409, i18n.t("err.upgrade_in_progress"))
 
         response = await call_next(request)
 
@@ -137,6 +142,13 @@ def create_app(config: Config | None = None) -> FastAPI:
             logger.critical("startup aborted: integrity_check failed: %s", check)
             raise RuntimeError(f"database integrity_check failed: {check}")
         logger.info("integrity_check: %s", check)
+
+        # 重启中的在线升级任务在新版本成功启动后结算为完成并补写审计。
+        check_conn = db.connect(cfg)
+        try:
+            upgrade.reconcile_after_startup(check_conn, cfg)
+        finally:
+            check_conn.close()
 
         _warn_non_loopback_bind(cfg)
         yield

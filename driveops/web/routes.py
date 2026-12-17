@@ -26,6 +26,23 @@ router = APIRouter(tags=["pages"])
 PAGE_SIZE = 20
 
 
+def _query_int(value: str | None) -> int | None:
+    """页面筛选查询参数里的可选整数：空串或非法值视为未筛选。
+
+    筛选表单提交时，未选择的下拉框会以 ``platform=`` 这类空串出现；
+    若路由直接声明为 ``int | None``，FastAPI 会返回 422 错误页。
+    """
+    if value is None:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
 def _require_login(user: dict | None) -> RedirectResponse | None:
     if user is None:
         return RedirectResponse("/login", status_code=302)
@@ -164,7 +181,7 @@ def orders_page(
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
     shift_date: str | None = Query(default=None),
-    platform: int | None = Query(default=None),
+    platform: str | None = Query(default=None),
     kw: str | None = Query(default=None, max_length=64),
     status: str | None = Query(default=None),
     sort: str = Query(default="shift_date", pattern="^(shift_date|accepted|amount)$"),
@@ -176,9 +193,10 @@ def orders_page(
     if redirect:
         return redirect
     cfg: Config = request.app.state.config
+    platform_id = _query_int(platform)
     data = orders.list_orders(
         conn, date_from=date_from, date_to=date_to, shift_date=shift_date,
-        platform_id=platform, kw=kw, status=status,
+        platform_id=platform_id, kw=kw, status=status,
         sort=sort, direction=direction, limit=limit, offset=offset,
     )
     return render(
@@ -186,7 +204,7 @@ def orders_page(
         page_id="orders", title="orders.title", user=user,
         data=data,
         date_from=date_from or "", date_to=date_to or "", shift_date=shift_date or "",
-        platform=platform, kw=kw or "", status=status or "",
+        platform=platform_id, kw=kw or "", status=status or "",
         sort=sort, direction=direction,
         platform_options=platforms.list_platforms(conn, include_disabled=True, limit=200)["items"],
         shift_options=shifts.list_shifts(conn, limit=100, offset=0)["items"],
@@ -207,7 +225,7 @@ def expenses_page(
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
     shift_date: str | None = Query(default=None),
-    category: int | None = Query(default=None),
+    category: str | None = Query(default=None),
     kw: str | None = Query(default=None, max_length=64),
     sort: str = Query(default="date", pattern="^(date|amount)$"),
     direction: str = Query(default="desc", pattern="^(asc|desc)$"),
@@ -217,9 +235,10 @@ def expenses_page(
     redirect = _require_login(user)
     if redirect:
         return redirect
+    category_id = _query_int(category)
     data = expenses.list_expenses(
         conn, date_from=date_from, date_to=date_to, shift_date=shift_date,
-        category_id=category, kw=kw, sort=sort, direction=direction, limit=limit, offset=offset,
+        category_id=category_id, kw=kw, sort=sort, direction=direction, limit=limit, offset=offset,
     )
     categories = expense_categories.list_categories(conn, include_disabled=True, limit=200)
     return render(
@@ -227,7 +246,7 @@ def expenses_page(
         page_id="expenses", title="expenses.title", user=user,
         data=data,
         date_from=date_from or "", date_to=date_to or "", shift_date=shift_date or "",
-        category=category, kw=kw or "",
+        category=category_id, kw=kw or "",
         sort=sort, direction=direction,
         category_options=categories["items"],
         prev_offset=max(0, offset - limit),
@@ -243,8 +262,8 @@ def cards_page(
     request: Request,
     conn: sqlite3.Connection = Depends(get_db),
     user: dict | None = Depends(get_current_user),
-    platform: int | None = Query(default=None),
-    card_type: int | None = Query(default=None),
+    platform: str | None = Query(default=None),
+    card_type: str | None = Query(default=None),
     status: str | None = Query(default=None),
     kw: str | None = Query(default=None, max_length=64),
     limit: int = Query(default=PAGE_SIZE, ge=1, le=200),
@@ -254,15 +273,17 @@ def cards_page(
     if redirect:
         return redirect
     cfg: Config = request.app.state.config
+    platform_id = _query_int(platform)
+    card_type_id = _query_int(card_type)
     data = cards.list_cards(
-        conn, today=cfg.today_local(), platform_id=platform, card_type_id=card_type,
+        conn, today=cfg.today_local(), platform_id=platform_id, card_type_id=card_type_id,
         status=status, kw=kw, limit=limit, offset=offset,
     )
     return render(
         request, "cards.html",
         page_id="cards", title="cards.title", user=user,
         data=data,
-        platform=platform, card_type=card_type, status=status or "", kw=kw or "",
+        platform=platform_id, card_type=card_type_id, status=status or "", kw=kw or "",
         platform_options=platforms.list_platforms(conn, include_disabled=True, limit=200)["items"],
         card_types=card_types_svc.list_card_types(conn, include_disabled=True, limit=200),
         discount_tiers=discount_tiers_svc.list_tiers(conn, include_disabled=True, limit=200),
@@ -282,7 +303,7 @@ def reports_page(
     user: dict | None = Depends(get_current_user),
     tab: str = Query(default="monthly", pattern="^(monthly|yearly|efficiency)$"),
     month: str | None = Query(default=None),
-    year: int | None = Query(default=None),
+    year: str | None = Query(default=None),
     metric: str | None = Query(default=None, max_length=32),
 ):
     redirect = _require_login(user)
@@ -291,7 +312,7 @@ def reports_page(
     cfg: Config = request.app.state.config
     today = cfg.today_local()
     month_value = month or today.strftime("%Y-%m")
-    year_value = year or today.year
+    year_value = _query_int(year) or today.year
 
     data = None
     try:
@@ -326,7 +347,9 @@ def reports_page(
             )
         }
     else:
-        chart_data = {"efficiency": charts.efficiency_chart(data, metric_key)}
+        chart_data = {
+            "efficiency": charts.efficiency_chart(data, metric_key, cfg.currency_symbol)
+        }
 
     return render(
         request, "reports.html",
@@ -388,6 +411,13 @@ def audit_page(
     data = auditlog.list_events(conn, action=action, username=username,
                                 date_from=date_from, date_to=date_to,
                                 limit=limit, offset=offset)
+    # 页面展示层把动作代码替换为中文标签，原始代码仍保留在 API 与数据库中。
+    page_items = []
+    for item in data["items"]:
+        row = {key: value for key, value in item.items() if key != "action"}
+        row["action_label"] = auditlog.action_label(item["action"])
+        page_items.append(row)
+    page_data = {**data, "items": page_items}
     # 覆盖所有被审计实体类型（含非回收站类型）的标签映射。
     entity_labels = {key: i18n.t("trash.entity." + key) for key in trash.ENTITY_ORDER}
     entity_labels.update({
@@ -398,8 +428,10 @@ def audit_page(
     return render(
         request, "audit.html",
         page_id="audit", title="audit.title", user=user,
-        data=data,
-        action=action or "", username=username or "",
+        data=page_data,
+        action=action or "", action_group=auditlog.action_group(action),
+        action_options=auditlog.action_filter_options(),
+        username=username or "",
         date_from=date_from or "", date_to=date_to or "",
         entity_labels=entity_labels,
         prev_offset=max(0, offset - limit),
@@ -430,13 +462,37 @@ def accounts_page(
     redirect = _require_login(user)
     if redirect:
         return redirect
-    sessions = users.list_sessions(conn, user["id"], current_sid=request.cookies.get("driveops_session"))
+    all_sessions = users.list_sessions(
+        conn, user["id"], current_sid=request.cookies.get("driveops_session")
+    )
+    # 会话卡片保持紧凑：优先展示当前会话，再补最近 4 个其他会话。
+    current_sessions = [s for s in all_sessions if s["current"]]
+    other_sessions = [s for s in all_sessions if not s["current"]]
+    sessions = current_sessions + other_sessions[:4]
     token_list = tokens.list_tokens(conn)
     return render(
         request, "accounts.html",
         page_id="accounts", title="accounts.title", user=user,
         sessions=sessions,
+        session_total=len(all_sessions),
         tokens=token_list,
+    )
+
+
+@router.get("/upgrade")
+def upgrade_page(
+    request: Request,
+    task: str | None = Query(default=None, max_length=64),
+    user: dict | None = Depends(get_current_user),
+):
+    """独立的在线升级进度页面（全屏，不显示业务导航）。"""
+    redirect = _require_login(user)
+    if redirect:
+        return redirect
+    return render(
+        request, "upgrade.html",
+        page_id="upgrade", title="upgrade.title", user=user,
+        task_id=task or "",
     )
 
 

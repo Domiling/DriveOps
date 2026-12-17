@@ -5,7 +5,7 @@
 {% from "_charts.html" import linechart %}
 {% if data.demo_active %}<div class="demo-badge">{{ t('dash.demo_badge') }}</div>{% endif %}
 
-<section class="stat-grid">
+<section class="stat-grid stat-grid-dashboard">
   <div class="stat-card"><div class="stat-label">{{ t('dash.month_flow') }}</div><div class="stat-value num">{{ data.currency_symbol }}{{ data.month_flow }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('dash.month_received') }}</div><div class="stat-value num">{{ data.currency_symbol }}{{ data.month_received }}</div></div>
   <div class="stat-card"><div class="stat-label">{{ t('dash.month_expenses') }}</div><div class="stat-value num">{{ data.currency_symbol }}{{ data.month_expenses }}</div></div>
@@ -29,14 +29,17 @@
     <div class="panel-head">{{ t('dash.todos') }}</div>
     <ul class="todo-list">
       <li class="todo-item {{ 'warn' if data.unsettled_all > 0 }}">
+        <span class="todo-dot" aria-hidden="true"></span>
         <a href="/orders?status=unsettled">{{ t('dash.unsettled', n=data.unsettled_all) if data.unsettled_all > 0 else t('dash.unsettled_zero') }}</a>
       </li>
       <li class="todo-item {{ 'warn' if data.expiring_cards }}">
+        <span class="todo-dot" aria-hidden="true"></span>
         <a href="/cards">{{ t('dash.cards_due', n=data.expiring_cards | length, days=data.card_warn_days) if data.expiring_cards else t('dash.cards_due_zero') }}</a>
       </li>
       {% for card in data.expiring_cards %}
-      <li class="todo-item sub {{ 'warn' if card.days_left < 0 }}">
-        <a href="/cards">{{ card.label }} · {{ card.expires_date }}{% if card.days_left < 0 %}（{{ t('dash.card_expired') }}）{% endif %}</a>
+      <li class="todo-item sub">
+        <span class="todo-dot" aria-hidden="true"></span>
+        <a href="/cards">{{ card.label }} · {{ card.expires_date }}</a>
       </li>
       {% endfor %}
     </ul>
@@ -44,7 +47,6 @@
     <div class="quick-row">
       <a class="btn primary" href="/shifts?new=1">{{ t('dash.quick_new_shift') }}</a>
       <a class="btn" href="/orders?new=1">{{ t('dash.quick_new_order') }}</a>
-      <a class="btn ghost" href="/platforms">{{ t('dash.quick_platforms') }}</a>
     </div>
   </section>
 

@@ -89,13 +89,15 @@ def test_workbench_expiring_cards(client, cfg, authed):
     make_card(client, authed, platform["id"], (today - timedelta(days=10)).isoformat(),
               (today + timedelta(days=40)).isoformat())  # 在窗口外
     make_card(client, authed, platform["id"], (today - timedelta(days=40)).isoformat(),
-              (today - timedelta(days=1)).isoformat())   # 已过期但仍是在用状态
+              (today - timedelta(days=1)).isoformat())   # 已过期
+    make_card(client, authed, platform["id"], today.isoformat(),
+              today.isoformat())                          # 今天到期（仍应提醒）
 
     data = workbench(db.connect(cfg), cfg)
-    labels = [card["id"] for card in data["expiring_cards"]]
-    assert len(labels) == 2
-    # 最紧急的（已过期）排在最前
-    assert data["expiring_cards"][0]["days_left"] == -1
+    assert len(data["expiring_cards"]) == 2
+    # 今天到期排最先，已过期卡不再进入工作台提醒
+    assert [card["days_left"] for card in data["expiring_cards"]] == [0, 10]
+    assert all(card["days_left"] >= 0 for card in data["expiring_cards"])
 
     # 预警窗口由 app_settings 数据推导
     conn = db.connect(cfg)
@@ -103,9 +105,9 @@ def test_workbench_expiring_cards(client, cfg, authed):
         db.set_setting(conn, "card_expiry_warn_days", "7")
         data = workbench(conn, cfg)
         assert data["card_warn_days"] == 7
-        # 10 天后到期的卡已超出窗口；已过期的那张仍然保留
+        # 10 天后到期的卡已超出窗口；已过期卡始终不提醒；今天到期的仍在窗口内
         assert len(data["expiring_cards"]) == 1
-        assert data["expiring_cards"][0]["days_left"] == -1
+        assert data["expiring_cards"][0]["days_left"] == 0
     finally:
         conn.close()
 

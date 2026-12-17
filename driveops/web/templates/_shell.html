@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_theme_toggle.html" import theme_toggle %}
 {% block layout %}
 <div class="app">
   <aside class="sidebar" id="sidebar">
@@ -23,16 +24,19 @@
   <div class="backdrop" id="backdrop" hidden></div>
   <div class="main">
     <header class="topbar">
-      <button class="icon-btn nav-toggle" id="nav-toggle" aria-label="menu">☰</button>
-      <div class="page-title">{{ t(title) }}</div>
-      <div class="top-right">
-        {% block topbar_extra %}{% endblock %}
-        <span class="today">{{ today_text }}</span>
-        <div class="user-menu">
-          <button class="user-btn" id="user-btn">{{ user_label }}<span class="caret">▾</span></button>
-          <div class="menu" id="user-menu" hidden>
-            <button class="menu-item" data-action="change-password">{{ t('topbar.change_password') }}</button>
-            <button class="menu-item" data-action="logout">{{ t('topbar.logout') }}</button>
+      <div class="topbar-inner">
+        <button class="icon-btn nav-toggle" id="nav-toggle" aria-label="menu">☰</button>
+        <div class="page-title">{{ t(title) }}</div>
+        <div class="top-right">
+          {% block topbar_extra %}{% endblock %}
+          {{ theme_toggle() }}
+          <span class="today">{{ today_text }}</span>
+          <div class="user-menu">
+            <button class="user-btn" id="user-btn">{{ user_label }}<span class="caret">▾</span></button>
+            <div class="menu" id="user-menu" hidden>
+              <button class="menu-item" data-action="change-password">{{ t('topbar.change_password') }}</button>
+              <button class="menu-item" data-action="logout">{{ t('topbar.logout') }}</button>
+            </div>
           </div>
         </div>
       </div>

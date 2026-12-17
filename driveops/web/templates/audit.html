@@ -6,7 +6,11 @@
 
 <div class="toolbar">
   <form class="filters" method="get" action="/audit">
-    <input class="input" type="search" name="action" value="{{ action }}" placeholder="{{ t('audit.action_ph') }}" maxlength="64">
+    <label class="inline">{{ t('audit.action') }}
+      <select class="select" name="action">
+        {% for key, label in action_options %}<option value="{{ key }}" {{ 'selected' if key == action_group }}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
     <input class="input" type="search" name="username" value="{{ username }}" placeholder="{{ t('audit.username_ph') }}" maxlength="64">
     <label class="inline">{{ t('audit.date_from') }}
       <input class="input" type="date" name="date_from" value="{{ date_from }}"></label>
@@ -25,7 +29,7 @@
         <tr>
           <th>{{ t('audit.time') }}</th>
           <th>{{ t('audit.user') }}</th>
-          <th>{{ t('audit.action') }}</th>
+          <th>{{ t('audit.action_type') }}</th>
           <th>{{ t('audit.entity') }}</th>
           <th>{{ t('audit.ip') }}</th>
           <th>{{ t('common.actions') }}</th>
@@ -34,9 +38,9 @@
       <tbody>
         {% for item in data['items'] %}
         <tr>
-          <td class="nowrap">{{ item.created_at }}</td>
+          <td class="nowrap">{{ item.created_at | localtime }}</td>
           <td>{{ item.username }}</td>
-          <td class="strong">{{ item.action }}</td>
+          <td class="strong">{{ item.action_label }}</td>
           <td>
             {% if item.entity_type %}
             <span class="badge">{{ entity_labels.get(item.entity_type, item.entity_type) }}</span>
