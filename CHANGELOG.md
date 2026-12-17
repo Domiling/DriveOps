@@ -4,7 +4,7 @@ DriveOps 的全部重要变更记录于此。格式遵循
 [Keep a Changelog](https://keepachangelog.com/)，版本号遵循
 [语义化版本](https://semver.org/)。
 
-## [未发布]
+## [0.6.0] - 2026-12-18
 
 ### 改进
 
