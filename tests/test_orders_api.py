@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
+import pytest
+
+from driveops.errors import ApiError
+from driveops.services import orders as orders_svc
 from tests.conftest import make_order, make_platform, make_shift
 
 
@@ -310,3 +315,84 @@ def test_deleted_platform_still_shown_in_history(client, authed):
     row = client.get("/api/v1/orders").json()["data"]["items"][0]
     assert row["platform_name"] == "订单平台A"  # 关联保留
     assert row["platform_deleted"] is True
+
+
+def test_order_hour_filter_api_and_report_consistency(client, authed):
+    """接单小时筛选：与月报按时段分布同口径，0 点与跨午夜边界正确。"""
+    p1 = make_platform(client, authed, name="时段平台甲")
+    p2 = make_platform(client, authed, name="时段平台乙")
+    make_shift(client, authed, "2026-01-21", start="20:00", end="02:00")
+    # 跨午夜订单：归属出门日期 2026-01-21，但按实际钟点 00 归档
+    make_order(client, authed, "2026-01-21", p1["id"], accepted_time="00:15", amount="30.00")
+    make_order(client, authed, "2026-01-21", p1["id"], accepted_time="21:10", amount="50.00", received_amount="45.00")
+    make_order(client, authed, "2026-01-21", p2["id"], accepted_time="21:55", amount="60.00", received_amount="54.00")
+    make_shift(client, authed, "2026-01-22", start="20:00", end="23:00")
+    make_order(client, authed, "2026-01-22", p1["id"], accepted_time="21:30", amount="40.00", received_amount="36.00")
+    make_shift(client, authed, "2026-02-02", start="20:00", end="23:00")
+    make_order(client, authed, "2026-02-02", p1["id"], accepted_time="21:20", amount="80.00", received_amount="72.00")
+
+    hour21 = client.get("/api/v1/orders", params={
+        "hour": 21, "date_from": "2026-01-01", "date_to": "2026-01-31",
+    }).json()["data"]
+    assert hour21["total"] == 3  # 01-21 两单 + 01-22 一单，不含 2 月订单
+
+    hour0 = client.get("/api/v1/orders", params={
+        "hour": 0, "date_from": "2026-01-01", "date_to": "2026-01-31",
+    }).json()["data"]
+    assert hour0["total"] == 1
+    assert hour0["items"][0]["accepted_time"] == "00:15"
+
+    combo = client.get("/api/v1/orders", params={
+        "hour": 21, "date_from": "2026-01-01", "date_to": "2026-01-31", "platform": p2["id"],
+    }).json()["data"]
+    assert combo["total"] == 1 and combo["items"][0]["platform_id"] == p2["id"]
+
+    # 报表「按时段分布」每一档单量与订单列表 hour 筛选总数一一相等
+    report = client.get("/api/v1/reports/monthly", params={"month": "2026-01"}).json()["data"]
+    for h in report["hours"]:
+        if h["order_count"] > 0:
+            matched = client.get("/api/v1/orders", params={
+                "hour": int(h["hour"]), "date_from": "2026-01-01", "date_to": "2026-01-31",
+            }).json()["data"]
+            assert matched["total"] == h["order_count"], h["hour"]
+
+    for bad in ("24", "-1", "abc", ""):
+        resp = client.get(f"/api/v1/orders?hour={bad}")
+        if bad == "":
+            # 空串由页面回退处理，API 严格参数校验返回 400
+            assert resp.status_code == 400, bad
+        else:
+            assert resp.status_code == 400, bad
+            body = resp.json()
+            assert body["ok"] is False and "hour" in body["error"]
+
+
+def test_order_hour_service_validation(client, authed, db_conn):
+    """服务层直接调用同样校验 hour 类型与范围（防绕过 API）。"""
+    for bad in (-1, 24, True, "21", 1.5):
+        with pytest.raises(ApiError) as exc:
+            orders_svc.list_orders(db_conn, hour=bad)
+        assert exc.value.status_code == 400
+    assert orders_svc.list_orders(db_conn, hour=0)["total"] == 0
+
+
+def test_orders_page_hour_dropdown_and_fallback(client, authed):
+    p = make_platform(client, authed, name="页面时段平台")
+    make_shift(client, authed, "2026-01-20", start="20:00", end="23:00")
+    make_order(client, authed, "2026-01-20", p["id"], accepted_time="21:05")
+
+    page21 = client.get("/orders?hour=21")
+    assert page21.status_code == 200
+    assert '<select class="select" name="hour">' in page21.text
+    assert '<option value="21" selected>' in page21.text
+    assert 'href="/orders">' in page21.text  # 重置按钮可见
+
+    page0 = client.get("/orders?hour=0")
+    assert page0.status_code == 200
+    assert '<option value="0" selected>' in page0.text
+
+    for bad in ("99", "-2", "abc"):
+        fallback = client.get(f"/orders?hour={bad}")
+        assert fallback.status_code == 200
+        hour_sel = re.search(r'<select class="select" name="hour">.*?</select>', fallback.text, re.S).group(0)
+        assert " selected>" not in hour_sel

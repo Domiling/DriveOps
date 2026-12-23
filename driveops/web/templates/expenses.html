@@ -8,13 +8,14 @@
     <input class="input" type="date" name="date_to" value="{{ date_to }}" title="{{ t('expenses.date_to') }}">
     <select class="input" name="category">
       <option value="">{{ t('common.all') }}</option>
+      <option value="none" {{ 'selected' if uncategorized }}>{{ t('expenses.category_none') }}</option>
       {% for cat in category_options %}
       <option value="{{ cat.id }}" {{ 'selected' if category == cat.id }}>{{ cat.name }}{{ '' if cat.enabled else '（' + t('common.disabled') + '）' }}</option>
       {% endfor %}
     </select>
     <input class="input" type="search" name="kw" value="{{ kw }}" placeholder="{{ t('expenses.kw') }}">
     <button class="btn" type="submit">{{ t('common.filter') }}</button>
-    {% if date_from or date_to or category or kw %}<a class="btn ghost" href="/expenses">{{ t('common.reset') }}</a>{% endif %}
+    {% if date_from or date_to or category or uncategorized or kw %}<a class="btn ghost" href="/expenses">{{ t('common.reset') }}</a>{% endif %}
   </form>
   <div class="toolbar-actions">
     <button class="btn primary" data-open-drawer="expense-drawer" data-mode="create">{{ t('expenses.new') }}</button>

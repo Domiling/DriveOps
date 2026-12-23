@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import html as html_lib
+import json
+import re
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 from tests.conftest import (make_card, make_expense, make_expense_category, make_order,
                             make_platform, make_shift)
@@ -126,8 +130,8 @@ def test_monthly_charts_adapter():
     assert category_donut["center_label"] == "月度支出"
     cat_slices = category_donut["slices"]
     assert len(cat_slices) == 2
-    # 无名分类显示占位符
-    assert category_donut["legend"][1]["name"] == "—"
+    # 无名/无归属分类显示「未分类」标签
+    assert category_donut["legend"][1]["name"] == "未分类"
     assert category_donut["legend"][1]["meta"] == "1 笔"
 
     # 时段分布：24 档纵向柱状图，横轴每 3 小时一个刻度
@@ -188,7 +192,7 @@ def test_monthly_page_renders_inline_svg_charts(client, cfg, authed):
     assert page.status_code == 200
     text = page.text
     assert 'class="chart-svg"' in text
-    assert 'role="img"' in text
+    assert 'role="group"' in text  # SVG 改为可交互分组，内部链接可 Tab 聚焦
     # 平台到账 / 支出分类均为环形图 + 图例
     assert 'aria-label="按平台到账构成"' in text
     assert 'aria-label="支出构成"' in text
@@ -406,7 +410,11 @@ def test_yearly_and_efficiency_pages_render_charts_with_metric_switch(client, cf
     yearly_flow = client.get("/reports?tab=yearly&year=2026&metric=flow")
     assert yearly_flow.status_code == 200
     assert 'aria-label="年度汇总 · 流水"' in yearly_flow.text
-    assert 'class="chart-bar neg"' not in yearly_flow.text
+    # 指标面板在服务端预渲染：当前激活的流水面板内无负值柱（隐藏净入面板含负值柱属预期）。
+    flow_panel = yearly_flow.text.split('data-metric-panel="flow"')[1].split('data-metric-panel=')[0]
+    assert 'class="chart-bar neg"' not in flow_panel
+    assert '<div class="metric-panel" data-metric-panel="flow">' in yearly_flow.text
+    assert '<div class="metric-panel" data-metric-panel="net" hidden>' in yearly_flow.text
     assert f"{sym}80.00" in yearly_flow.text
 
     yearly_bad = client.get("/reports?tab=yearly&year=2026&metric=bogus")
@@ -763,3 +771,191 @@ def test_rendered_charts_include_grid_area_fallback_attributes(client, cfg, auth
     html = client.get("/static/app.js").text
     assert "initChartTooltips" in html and "bindAutoSubmit" in html
     assert "data-auto-submit" in html
+
+
+def test_band_dates_and_monthly_drilldown_view_models(client, cfg, authed):
+    """月报时薪分桶附带出门日期、各图表钻取 URL 与结构化提示数据完整。"""
+    p1 = make_platform(client, authed, name="钻取平台一")
+    p2 = make_platform(client, authed, name="钻取平台二")
+    make_shift(client, authed, "2026-03-05", start="20:00", end="22:00")  # 2 小时
+    make_order(client, authed, "2026-03-05", p1["id"], accepted_time="21:30",
+               amount="35.00", received_amount="30.00")  # 时薪 15.0 -> 10–20
+    make_shift(client, authed, "2026-03-06", start="00:00", end="02:00")
+    make_order(client, authed, "2026-03-06", p2["id"], accepted_time="00:15",
+               amount="58.00", received_amount="50.00")  # 时薪 25.0 -> 20–30，小时 00
+    make_shift(client, authed, "2026-03-07", start="20:00", end="22:00")
+    make_order(client, authed, "2026-03-07", p1["id"], accepted_time="20:40",
+               amount="7.00", received_amount="6.00")  # 时薪 3.0 -> ＜10，小时 20
+    cat = make_expense_category(client, authed, name="钻取油费")
+    make_expense(client, authed, cat["id"], "2026-03-06", amount="20.00")
+
+    data = client.get("/api/v1/reports/monthly", params={"month": "2026-03"}).json()["data"]
+    bands = data["hourly_bands"]["bands"]
+    assert bands[0]["dates"] == ["2026-03-07"]
+    assert bands[1]["dates"] == ["2026-03-05"]
+    assert bands[2]["dates"] == ["2026-03-06"]
+    assert bands[3]["dates"] == []
+    assert sum(len(b["dates"]) for b in bands) == sum(b["shift_count"] for b in bands) == 3
+
+    from driveops.web import charts as charts_mod
+    vm = charts_mod.monthly_charts(data, cfg.currency_symbol, cfg.currency_decimals, month="2026-03")
+    # 平台扇区与图例链接及多行 tooltip
+    s0 = vm["platform_donut"]["slices"][0]
+    assert "platform=" in s0["href"] and "date_from=2026-03-01" in s0["href"] and "date_to=2026-03-31" in s0["href"]
+    assert [k for k, _ in s0["tip"]["rows"]] == ["占比", "单量", "扣费", "单均到账"]
+    assert vm["platform_donut"]["legend"][0]["href"] == s0["href"]
+    # 支出分类链接
+    c0 = vm["category_donut"]["slices"][0]
+    assert f"category={cat['id']}" in c0["href"]
+    assert [k for k, _ in c0["tip"]["rows"]] == ["占比", "笔数"]
+
+    # 时段链接：00 点 hour=0 不被真值逻辑吞掉；空档小时不生成跳转链接
+    non_empty_links = {r["row_key"]: r["href"] for r in vm["hours"]["rows"] if r["href"]}
+    assert non_empty_links["hour-0"].endswith("hour=0")
+    assert non_empty_links["hour-21"].endswith("hour=21")
+    idle = vm["hours"]["rows"][12]  # 12 时无订单
+    assert idle["href"] is None and idle["tip"]["hint"] == ""
+
+    # 时薪分桶行可选并带服务端下发的日期列表
+    brows = vm["hourly_bands"]["rows"]
+    assert [r["dates"] for r in brows[:3]] == [["2026-03-07"], ["2026-03-05"], ["2026-03-06"]]
+    assert brows[3]["selectable"] is False
+
+    # 无归属分类兜底显示「未分类」并链接 category=none
+    none_cat = charts_mod.monthly_charts(
+        {"by_category": [{"category_id": None, "category_name": "", "amount": "10.00",
+                          "amount_minor": 1000, "expense_count": 1}]},
+        "¥", 2, month="2026-03",
+    )["category_donut"]
+    assert none_cat["slices"][0]["tip"]["title"] == "未分类"
+    assert none_cat["slices"][0]["href"].endswith("category=none")
+
+
+def test_interactive_slots_and_efficiency_currency_symbol():
+    """折线整列槽位覆盖断线月，效率图金额显示与末端胶囊补全货币符号。"""
+    data = {"months": [
+        {"month": "2026-01", "hourly": "12.5", "orders_per_shift": "4.0", "received_per_order": "30.00"},
+        {"month": "2026-02", "hourly": None, "orders_per_shift": None, "received_per_order": None},
+        {"month": "2026-03", "hourly": "20.0", "orders_per_shift": "6.0", "received_per_order": "36.00"},
+    ]}
+    c = charts.efficiency_chart(data, "hourly", "¥")
+    assert c is not None
+    assert c["last_label"]["text"] == "¥20.0"
+    assert len(c["slots"]) == 3
+    s0, s1, s2 = c["slots"]
+    assert s0["href"] == "/reports?tab=monthly&month=2026-01"
+    assert s0["tip"]["value"] == "¥12.5"
+    # 断线月份：无跳转链接、有提示数据、无跳转引导
+    assert s1["has_value"] is False and s1["href"] is None
+    assert s1["tip"]["value"] == "暂无数据" and s1["tip"]["hint"] == ""
+    assert s2["tip"]["value"] == "¥20.0"
+
+    non_currency = charts.efficiency_chart(data, "orders_per_shift", "¥")
+    assert non_currency is not None
+    assert non_currency["slots"][0]["tip"]["value"] == "4.0"  # 纯数字指标不加货币符号
+
+    trend = charts.trend_chart(
+        [{"month": "2026-01", "net": "0.00", "net_minor": 0},
+         {"month": "2026-02", "net": "10.00", "net_minor": 1000}],
+        "¥",
+    )
+    assert trend is not None and len(trend["slots"]) == 2
+    assert all(s["href"] for s in trend["slots"])
+
+    # 年度柱链接与富提示（排除当前主指标字段，附其它同口径参考项）
+    yc = charts.yearly_chart(
+        {"months": [{"month": "2026-01", "net": "100.00", "net_minor": 10000,
+                     "received": "120.00", "expenses": "20.00", "card_cost": "0.00",
+                     "order_count": 5}]},
+        "net", "¥",
+    )
+    assert yc is not None
+    row = yc["rows"][0]
+    assert row["href"] == "/reports?tab=monthly&month=2026-01"
+    keys = [k for k, _ in row["tip"]["rows"]]
+    assert "净入" not in keys and "到账" in keys and "单量" in keys
+
+
+def test_rendered_interactive_markup_and_unique_ids(client, cfg, authed):
+    """渲染后的 SVG 含原生链接、JSON 提示属性、唯一渐变 ID 与分桶联动钩子。"""
+    p = make_platform(client, authed, name="渲染交互平台")
+    make_shift(client, authed, "2026-03-05", start="20:00", end="22:00")
+    make_order(client, authed, "2026-03-05", p["id"], accepted_time="21:10",
+               amount="100.00", received_amount="90.00")
+    make_shift(client, authed, "2026-04-06", start="20:00", end="22:00")
+    make_order(client, authed, "2026-04-06", p["id"], accepted_time="21:40",
+               amount="120.00", received_amount="110.00")
+
+    m = client.get("/reports?tab=monthly&month=2026-03").text
+    assert '<a class="donut-slice"' in m and '<a class="legend-link"' in m
+    assert 'class="donut-active-ring"' in m and "data-donut-slice" in m
+    assert '<a class="chart-col" href="/orders?date_from=2026-03-01&amp;date_to=2026-03-31&amp;hour=21"' in m
+    assert 'role="button" tabindex="0" aria-pressed="false" data-band-select=' in m
+    assert 'data-band-filter-bar hidden' in m and 'data-shift-date="2026-03-05"' in m
+
+    # data-tip 属性可被标准 JSON 解析且包含完整中文结构
+    raw_tips = re.findall(r"data-tip='([^']+)'", m)
+    assert raw_tips
+    decoded = json.loads(html_lib.unescape(raw_tips[0]))
+    assert {"title", "value", "rows", "hint"} <= set(decoded.keys())
+
+    for url, default_key in (
+        ("/reports?tab=yearly&year=2026", "net"),
+        ("/reports?tab=yearly&year=2026&metric=flow", "flow"),
+        ("/reports?tab=efficiency&year=2026", "hourly"),
+    ):
+        text = client.get(url).text
+        ids = re.findall(r'\bid="([^"]+)"', text)
+        assert len(ids) == len(set(ids)), f"重复 DOM id: {url}"
+        panels = re.findall(r'<div class="metric-panel" data-metric-panel="([^"]+)"( hidden)?>', text)
+        visible = [key for key, hidden in panels if not hidden]
+        assert visible == [default_key]
+        assert len(panels) >= 4  # 全部指标面板已预渲染
+
+
+def test_i18n_keys_for_templates_and_chart_js_exist():
+    """模板 t('...') 与图表 JS 静态 i18n 键全部在目录中存在，提示渲染无内联中文。"""
+    from driveops import i18n
+
+    root = Path(__file__).resolve().parents[1] / "driveops"
+    t_pattern = re.compile(r"\bt\(\s*['\"]([^'\"]+)['\"]\s*(?=[,)])")
+    for tpl in (root / "web" / "templates").glob("*.html"):
+        for key in t_pattern.findall(tpl.read_text(encoding="utf-8")):
+            assert key in i18n.ZH, f"{tpl.name} 引用了不存在的 i18n 键: {key}"
+
+    js = (root / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    start = js.index("function initChartTooltips()")
+    end = js.index("/* ---------- 自定义日期 / 月份 / 时间选择面板")
+    section = js[start:end]
+    for key in re.findall(r'T\["([^"]+)"\]', section):
+        assert key in i18n.ZH, f"图表 JS 引用了不存在的 i18n 键: {key}"
+    for key in re.findall(r'fmt\("([^"]+)"', section):
+        assert key in i18n.ZH, f"图表 JS fmt 引用了不存在的 i18n 键: {key}"
+    # 用户可见字符串不内联中文（仅注释可含中文）
+    for line in section.splitlines():
+        stripped = line.strip()
+        if "textContent =" in stripped or ".hint =" in stripped:
+            assert not re.search(r"[\u4e00-\u9fff]", stripped.split("//")[0]), f"JS 内联中文文案: {stripped}"
+
+
+def test_crosshair_single_instance_and_motion_a11y(client, authed):
+    """折线共享十字准星每图仅一套；减弱动效媒体查询置于末尾且不被后写过渡覆盖。"""
+    make_shift(client, authed, "2026-03-05", start="20:00", end="22:00")
+    page = client.get("/reports?tab=efficiency&year=2026")
+    assert page.status_code == 200
+    # 效率折线默认预渲染 4 个指标面板，每个 <svg> 内只有一套十字准星节点
+    for svg_part in page.text.split('<svg class="chart-svg"')[1:]:
+        svg_html = svg_part.split("</svg>")[0]
+        if 'class="chart-crosshair"' in svg_html:
+            assert svg_html.count('class="chart-crosshair"') == 1
+            assert svg_html.count("chart-guide-line") == 1
+            assert svg_html.count("chart-dot-float-core") == 1
+            assert "data-band-x=" in svg_html
+
+    css = client.get("/static/app.css").text
+    reduced_pos = css.rindex("@media (prefers-reduced-motion: reduce)")
+    track_pos = css.index(".chart-dot-track")
+    assert reduced_pos > track_pos  # 末尾覆盖层必须晚于图表轨道过渡规则
+    tail = css[reduced_pos:]
+    assert "transition: none !important" in tail
+    assert "translate3d" in css and ".chart-tooltip.no-anim" in css

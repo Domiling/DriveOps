@@ -1,19 +1,32 @@
-{# 服务端渲染内联 SVG 图表宏：无外部资源、无 JS 依赖，数值与标签来自视图模型。
-   所有图形同时带内联 fill/stroke 兜底属性：即使样式表未加载或缓存过期，
-   也不会退化为 SVG 默认的黑色填充（折线被填成黑块）。 #}
+{# 服务端渲染内联 SVG 图表宏：无外部资源、无 JS 也可看图形与 <title> 提示。
+   交互增强所需的 href、data-tip（JSON 结构）、锚点坐标均由服务端视图模型下发；
+   所有图形保留内联 fill/stroke 兜底属性，避免样式表未加载时退化为黑色填充。 #}
 {% macro donut(chart) %}
 {% if chart %}
-<div class="donut-flex">
+<div class="donut-flex" data-donut>
   <div class="donut-box">
-    <svg class="donut-svg" viewBox="0 0 {{ chart.size }} {{ chart.size }}" role="img" aria-label="{{ chart.aria_label }}">
+    <svg class="donut-svg" viewBox="0 0 {{ chart.size }} {{ chart.size }}" role="group" aria-label="{{ chart.aria_label }}">
       <g transform="rotate(-90 {{ chart.center }} {{ chart.center }})">
         {% for s in chart.slices %}
-        <circle class="{{ s.class }}" cx="{{ chart.center }}" cy="{{ chart.center }}" r="{{ chart.radius }}"
-                fill="none" stroke="{{ s.fallback }}" stroke-width="{{ chart.ring }}"
-                stroke-dasharray="{{ s.dash }} {{ s.gap }}" stroke-dashoffset="{{ s.offset }}">
+        {% if s.href %}
+        <a class="donut-slice" href="{{ s.href }}" data-donut-slice="{{ s.index }}" data-donut-tip
+           {% if s.tip %}data-tip='{{ s.tip | tojson }}'{% endif %}
+           data-center-value="{{ s.tip.value if s.tip else '' }}" data-center-label="{{ s.center_label }}">
+        {% else %}
+        <g class="donut-slice" tabindex="0" data-donut-slice="{{ s.index }}" data-donut-tip
+           {% if s.tip %}data-tip='{{ s.tip | tojson }}'{% endif %}
+           data-center-value="{{ s.tip.value if s.tip else '' }}" data-center-label="{{ s.center_label }}">
+        {% endif %}
           <title>{{ s.title }}</title>
-        </circle>
+          <circle class="{{ s.class }}" cx="{{ chart.center }}" cy="{{ chart.center }}" r="{{ chart.radius }}"
+                  fill="none" stroke="{{ s.fallback }}" stroke-width="{{ chart.ring }}"
+                  stroke-dasharray="{{ s.dash }} {{ s.gap }}" stroke-dashoffset="{{ s.offset }}"></circle>
+        {% if s.href %}</a>{% else %}</g>{% endif %}
         {% endfor %}
+      </g>
+      <g transform="rotate(-90 {{ chart.center }} {{ chart.center }})">
+        <circle class="donut-active-ring" cx="{{ chart.center }}" cy="{{ chart.center }}" r="{{ chart.radius }}"
+                fill="none" stroke-width="{{ chart.ring_active }}"></circle>
       </g>
       <text class="donut-center-value" x="{{ chart.center }}" y="{{ chart.center_value_y }}" text-anchor="middle" dominant-baseline="central">{{ chart.center_value }}</text>
       <text class="donut-center-label" x="{{ chart.center }}" y="{{ chart.center_label_y }}" text-anchor="middle">{{ chart.center_label }}</text>
@@ -21,7 +34,10 @@
   </div>
   <ul class="donut-legend">
     {% for row in chart.legend %}
-    <li class="legend-row">
+    <li class="legend-row" data-donut-slice="{{ loop.index0 }}" data-donut-legend
+        {% if row.tip %}data-tip='{{ row.tip | tojson }}'{% endif %}
+        data-center-value="{{ row.tip.value if row.tip else '' }}" data-center-label="{{ row.percent }}">
+      {% if row.href %}<a class="legend-link" href="{{ row.href }}">{% else %}<span class="legend-link">{% endif %}
       <span class="legend-swatch {{ row.color_class }}"></span>
       <span class="legend-main">
         <span class="strong">{{ row.name }}</span>
@@ -31,6 +47,7 @@
         <b class="num">{{ row.main_prefix }}{{ row.main }}</b>
         <span class="legend-pct">{{ row.percent }}</span>
       </span>
+      {% if row.href %}</a>{% else %}</span>{% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -41,9 +58,9 @@
 {% macro hbar(chart) %}
 {% if chart %}
 <div class="chart-block">
-  <div class="chart-caption">{{ chart.caption }}</div>
+  {% if chart.caption %}<div class="chart-caption">{{ chart.caption }}</div>{% endif %}
   <div class="chart-scroll">
-    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}" style="--chart-bar-fill: url(#{{ chart.gradient_id }})">
+    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="group" aria-label="{{ chart.aria_label }}" style="--chart-bar-fill: url(#{{ chart.gradient_id }})">
       <defs>
         <linearGradient id="{{ chart.gradient_id }}" x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" class="chart-stop-pos-a" stop-color="#60a5fa"></stop>
@@ -51,8 +68,10 @@
         </linearGradient>
       </defs>
       {% for row in chart.rows %}
-      <g class="chart-row">
-        <title>{{ row.title }}</title>
+      <g class="chart-row{{ ' is-selectable' if row.selectable }}" data-chart-item data-ax="{{ row.ax }}" data-ay="{{ row.ay }}"
+         {% if row.tip %}data-tip='{{ row.tip | tojson }}'{% endif %}
+         {% if row.selectable %}role="button" tabindex="0" aria-pressed="false" data-band-select="{{ row.band_index }}" data-dates="{{ row.dates | join(',') }}" data-band-label="{{ row.label }}"{% endif %}>
+        {% if row.title %}<title>{{ row.title }}</title>{% endif %}
         <rect class="chart-hit" x="0" y="{{ row.hit_y }}" width="{{ chart.hit_width }}" height="{{ chart.hit_height }}" fill="transparent"></rect>
         <text class="chart-label" x="{{ chart.label_x }}" y="{{ row.text_y }}" text-anchor="end" fill="#1f2329">{{ row.label }}</text>
         <rect class="chart-track" x="{{ chart.bar_x }}" y="{{ row.bar_y }}" width="{{ chart.track_width }}" height="{{ chart.bar_height }}" rx="4" fill="#eef2f7"></rect>
@@ -69,9 +88,9 @@
 {% macro vbar(chart) %}
 {% if chart %}
 <div class="chart-block">
-  <div class="chart-caption">{{ chart.caption }}</div>
+  {% if chart.caption %}<div class="chart-caption">{{ chart.caption }}</div>{% endif %}
   <div class="chart-scroll">
-    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}" style="--chart-bar-fill: url(#{{ chart.gradient_id }}); --chart-neg-fill: url(#{{ chart.gradient_id }}-neg)">
+    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="group" aria-label="{{ chart.aria_label }}" style="--chart-bar-fill: url(#{{ chart.gradient_id }}); --chart-neg-fill: url(#{{ chart.gradient_id }}-neg)">
       <defs>
         <linearGradient id="{{ chart.gradient_id }}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" class="chart-stop-pos-a" stop-color="#60a5fa"></stop>
@@ -90,14 +109,23 @@
       <text class="chart-axis-tick" x="{{ chart.tick_x }}" y="{{ tick.text_y }}" text-anchor="end" fill="#6b7280">{{ tick.label }}</text>
       {% endfor %}
       {% for row in chart.rows %}
-      <g class="chart-col">
-        <title>{{ row.title }}</title>
+      {% if row.href %}
+      <a class="chart-col" href="{{ row.href }}" data-chart-item data-ax="{{ row.ax }}" data-ay="{{ row.ay }}"
+         {% if row.row_key %}data-row-key="{{ row.row_key }}"{% endif %}
+         {% if row.tip %}data-tip='{{ row.tip | tojson }}'{% endif %}>
+      {% else %}
+      <g class="chart-col" tabindex="0" data-chart-item data-ax="{{ row.ax }}" data-ay="{{ row.ay }}"
+         {% if row.row_key %}data-row-key="{{ row.row_key }}"{% endif %}
+         {% if row.tip %}data-tip='{{ row.tip | tojson }}'{% endif %}>
+      {% endif %}
+        {% if row.title %}<title>{{ row.title }}</title>{% endif %}
+        <rect class="chart-band-bg" x="{{ row.hit_x }}" y="{{ chart.plot_top }}" width="{{ row.hit_w }}" height="{{ chart.plot_height }}" rx="4"></rect>
         <rect class="chart-hit" x="{{ row.hit_x }}" y="{{ chart.plot_top }}" width="{{ row.hit_w }}" height="{{ chart.plot_height }}" fill="transparent"></rect>
         <rect class="chart-bar{{ ' neg' if row.negative }}" x="{{ row.x }}" y="{{ row.y }}" width="{{ row.width }}" height="{{ row.height }}" rx="3" fill="{{ '#dc2626' if row.negative else '#2563eb' }}"></rect>
         {% if row.value_label %}
         <text class="chart-value-label{{ ' neg' if row.negative }}" x="{{ row.label_x }}" y="{{ row.label_y }}" text-anchor="middle" fill="{{ '#dc2626' if row.negative else '#1f2329' }}">{{ row.value_label }}</text>
         {% endif %}
-      </g>
+      {% if row.href %}</a>{% else %}</g>{% endif %}
       {% endfor %}
       {% for mark in chart.x_labels %}
       <text class="chart-axis-label" x="{{ mark.x }}" y="{{ chart.label_y }}" text-anchor="middle" fill="#6b7280">{{ mark.label }}</text>
@@ -113,7 +141,7 @@
 <div class="chart-block">
   {% if chart.caption %}<div class="chart-caption">{{ chart.caption }}</div>{% endif %}
   <div class="chart-scroll">
-    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}">
+    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="group" aria-label="{{ chart.aria_label }}">
       <defs>
         <linearGradient id="{{ chart.gradient_id }}-area" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" class="chart-stop-area-a" stop-color="#3b82f6" stop-opacity="0.24"></stop>
@@ -143,7 +171,6 @@
       {% for point in chart.points %}
       <g class="chart-point{{ ' last' if point.last }}">
         <title>{{ point.title }}</title>
-        <circle class="chart-hit" cx="{{ point.x }}" cy="{{ point.y }}" r="{{ point.hit_r }}" fill="transparent"></circle>
         {% if point.last %}<circle class="chart-dot-halo" cx="{{ point.x }}" cy="{{ point.y }}" r="9" fill="#2563eb"></circle>{% endif %}
         <circle class="chart-dot" cx="{{ point.x }}" cy="{{ point.y }}" r="{{ point.r }}" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"></circle>
       </g>
@@ -154,6 +181,32 @@
         <text class="chart-last-text" x="{{ chart.last_label.text_x }}" y="{{ chart.last_label.text_y }}" text-anchor="middle" fill="#1f2329">{{ chart.last_label.text }}</text>
       </g>
       {% endif %}
+      {% for slot in chart.slots %}
+      {% if slot.href %}
+      <a class="chart-slot" href="{{ slot.href }}" data-chart-item data-ax="{{ slot.x }}" data-ay="{{ slot.y }}" data-band-x="{{ slot.hit_x }}" data-has-value="{{ 1 if slot.has_value else 0 }}"
+         {% if slot.row_key %}data-row-key="{{ slot.row_key }}"{% endif %}
+         {% if slot.tip %}data-tip='{{ slot.tip | tojson }}'{% endif %}>
+      {% else %}
+      <g class="chart-slot" tabindex="0" data-chart-item data-ax="{{ slot.x }}" data-ay="{{ slot.y }}" data-band-x="{{ slot.hit_x }}" data-has-value="{{ 1 if slot.has_value else 0 }}"
+         {% if slot.row_key %}data-row-key="{{ slot.row_key }}"{% endif %}
+         {% if slot.tip %}data-tip='{{ slot.tip | tojson }}'{% endif %}>
+      {% endif %}
+        <rect class="chart-hit" x="{{ slot.hit_x }}" y="{{ chart.plot_top }}" width="{{ slot.slot_w }}" height="{{ chart.plot_height }}" fill="transparent"></rect>
+      {% if slot.href %}</a>{% else %}</g>{% endif %}
+      {% endfor %}
+      {# 共享十字准星：整图各只有一套参考线/背景带/圆点，用 CSS transform 过渡在相邻月份间连续滑行 #}
+      <g class="chart-crosshair" aria-hidden="true" pointer-events="none">
+        <g class="chart-band-track">
+          <rect class="chart-band-float" x="0" y="{{ chart.plot_top }}" width="{{ chart.slot_w }}" height="{{ chart.plot_height }}" rx="5"></rect>
+        </g>
+        <g class="chart-guide-track">
+          <line class="chart-guide-line" x1="0" y1="{{ chart.plot_top }}" x2="0" y2="{{ chart.plot_bottom }}"></line>
+        </g>
+        <g class="chart-dot-track">
+          <circle class="chart-dot-float-halo" cx="0" cy="0" r="10" fill="#2563eb"></circle>
+          <circle class="chart-dot-float-core" cx="0" cy="0" r="5.5" fill="#2563eb" stroke="#ffffff" stroke-width="2"></circle>
+        </g>
+      </g>
       {% for mark in chart.x_labels %}
       <text class="chart-axis-label" x="{{ mark.x }}" y="{{ chart.label_y }}" text-anchor="middle" fill="#6b7280">{{ mark.label }}</text>
       {% endfor %}

@@ -82,6 +82,7 @@ def list_orders(
     status: str | None = Query(default=None),
     shift_id: int | None = Query(default=None),
     shift_date: str | None = Query(default=None),
+    hour: int | None = Query(default=None, ge=0, le=23),
     sort: str = Query(default="shift_date", pattern="^(shift_date|accepted|amount)$"),
     direction: str = Query(default="desc", pattern="^(asc|desc)$"),
     limit: int = Query(default=20, ge=1, le=200),
@@ -90,7 +91,7 @@ def list_orders(
     return ok(orders.list_orders(
         conn,
         date_from=date_from, date_to=date_to, platform_id=platform, kw=kw, status=status,
-        shift_id=shift_id, shift_date=shift_date,
+        shift_id=shift_id, shift_date=shift_date, hour=hour,
         sort=sort, direction=direction, limit=limit, offset=offset,
     ))
 

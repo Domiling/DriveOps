@@ -43,6 +43,18 @@ def _query_int(value: str | None) -> int | None:
         return None
 
 
+def _query_hour(value: str | None) -> int | None:
+    """页面接单时段筛选参数：空串或不在 0–23 范围内的输入视为未筛选。"""
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        hour = int(text)
+    except ValueError:
+        return None
+    return hour if 0 <= hour <= 23 else None
+
+
 def _require_login(user: dict | None) -> RedirectResponse | None:
     if user is None:
         return RedirectResponse("/login", status_code=302)
@@ -181,6 +193,7 @@ def orders_page(
     date_to: str | None = Query(default=None),
     shift_date: str | None = Query(default=None),
     platform: str | None = Query(default=None),
+    hour: str | None = Query(default=None),
     kw: str | None = Query(default=None, max_length=64),
     status: str | None = Query(default=None),
     sort: str = Query(default="shift_date", pattern="^(shift_date|accepted|amount)$"),
@@ -193,9 +206,10 @@ def orders_page(
         return redirect
     cfg: Config = request.app.state.config
     platform_id = _query_int(platform)
+    hour_value = _query_hour(hour)
     data = orders.list_orders(
         conn, date_from=date_from, date_to=date_to, shift_date=shift_date,
-        platform_id=platform_id, kw=kw, status=status,
+        platform_id=platform_id, hour=hour_value, kw=kw, status=status,
         sort=sort, direction=direction, limit=limit, offset=offset,
     )
     return render(
@@ -203,7 +217,7 @@ def orders_page(
         page_id="orders", title="orders.title", user=user,
         data=data,
         date_from=date_from or "", date_to=date_to or "", shift_date=shift_date or "",
-        platform=platform_id, kw=kw or "", status=status or "",
+        platform=platform_id, hour=hour_value, kw=kw or "", status=status or "",
         sort=sort, direction=direction,
         platform_options=platforms.list_platforms(conn, include_disabled=True, limit=200)["items"],
         shift_options=shifts.list_shifts(conn, limit=100, offset=0)["items"],
@@ -234,10 +248,12 @@ def expenses_page(
     redirect = _require_login(user)
     if redirect:
         return redirect
-    category_id = _query_int(category)
+    uncategorized = (category or "").strip() == "none"
+    category_id = None if uncategorized else _query_int(category)
     data = expenses.list_expenses(
         conn, date_from=date_from, date_to=date_to, shift_date=shift_date,
-        category_id=category_id, kw=kw, sort=sort, direction=direction, limit=limit, offset=offset,
+        category_id=category_id, uncategorized=uncategorized, kw=kw,
+        sort=sort, direction=direction, limit=limit, offset=offset,
     )
     categories = expense_categories.list_categories(conn, include_disabled=True, limit=200)
     return render(
@@ -245,7 +261,7 @@ def expenses_page(
         page_id="expenses", title="expenses.title", user=user,
         data=data,
         date_from=date_from or "", date_to=date_to or "", shift_date=shift_date or "",
-        category=category_id, kw=kw or "",
+        category=category_id, uncategorized=uncategorized, kw=kw or "",
         sort=sort, direction=direction,
         category_options=categories["items"],
         prev_offset=max(0, offset - limit),
@@ -337,18 +353,28 @@ def reports_page(
     year_options = sorted(set(reports.available_years(conn)) | {str(year_value)}, reverse=True)
     # 各页签图表视图模型；指标参数非法或缺省时回退默认指标。
     metric_key = charts.resolve_metric(tab, metric)
+    metric_panels = None
     if tab == "monthly":
-        chart_data = charts.monthly_charts(data, cfg.currency_symbol, cfg.currency_decimals)
+        chart_data = charts.monthly_charts(
+            data, cfg.currency_symbol, cfg.currency_decimals, month=month_value
+        )
     elif tab == "yearly":
-        chart_data = {
-            "yearly": charts.yearly_chart(
-                data, metric_key, cfg.currency_symbol, cfg.currency_decimals
-            )
-        }
+        metric_panels = {}
+        for key, _ in charts.YEARLY_METRICS:
+            panel_chart = charts.yearly_chart(data, key, cfg.currency_symbol, cfg.currency_decimals)
+            # 非当前激活面板预渲染在隐藏容器中，渐变 ID 加后缀避免同页重复。
+            if panel_chart is not None and key != metric_key:
+                panel_chart["gradient_id"] = f"{panel_chart['gradient_id']}-{key}"
+            metric_panels[key] = panel_chart
+        chart_data = {"yearly": metric_panels[metric_key]}
     else:
-        chart_data = {
-            "efficiency": charts.efficiency_chart(data, metric_key, cfg.currency_symbol)
-        }
+        metric_panels = {}
+        for key, _ in charts.EFFICIENCY_METRICS:
+            panel_chart = charts.efficiency_chart(data, key, cfg.currency_symbol)
+            if panel_chart is not None and key != metric_key:
+                panel_chart["gradient_id"] = f"{panel_chart['gradient_id']}-{key}"
+            metric_panels[key] = panel_chart
+        chart_data = {"efficiency": metric_panels[metric_key]}
 
     return render(
         request, "reports.html",
@@ -357,6 +383,7 @@ def reports_page(
         year_options=year_options,
         data=data,
         chart_data=chart_data,
+        metric_panels=metric_panels,
         metric=metric_key,
         metric_options=charts.metric_options(tab),
         currency_symbol=cfg.currency_symbol,

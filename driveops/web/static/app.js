@@ -1520,70 +1520,680 @@
     });
   }
 
-  /* ---------- 图表悬浮提示：读取服务端渲染的 <title> 文本，替换为即时提示层 ---------- */
+  /* ---------- 图表交互：结构化提示层、参考线/高亮、钻取与键盘导航、图例联动、分桶筛选、指标免刷新切换 ----------
+     口径与金额全部在服务端计算并写入 data-tip / data-dates 等属性；本模块只渲染文本节点、
+     移动 CSS 高亮状态与切换原生链接/URL，不做任何金额运算或阈值分桶。 */
   function initChartTooltips() {
-    var groups = $all(".chart-row, .chart-col, .chart-point");
-    if (!groups.length) return;
-    groups.forEach(function (group) {
-      var titleEl = null;
-      for (var i = 0; i < group.children.length; i++) {
-        if (group.children[i].tagName.toLowerCase() === "title") { titleEl = group.children[i]; break; }
+    function fmt(key, params) {
+      var tpl = T[key] || "";
+      return tpl.replace(/\{(\w+)\}/g, function (m, name) {
+        return params && params[name] !== undefined ? String(params[name]) : m;
+      });
+    }
+    function isVisible(el) {
+      return !!(el && el.getClientRects && el.getClientRects().length > 0);
+    }
+    function reduceMotion() {
+      return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    }
+    function animateNode(node, keyframes, options) {
+      if (!node || reduceMotion() || typeof node.animate !== "function") return null;
+      try { return node.animate(keyframes, options); } catch (err) { return null; }
+    }
+
+    // 预解析 tooltip 数据并移除 SVG 内 <title>，避免原生慢提示与自定义提示层双弹；
+    // 无 data-tip 的旧结构回退读取 <title> 文本。
+    $all("svg.chart-svg, svg.donut-svg").forEach(function (svg) {
+      $all("title", svg).forEach(function (titleEl) { titleEl.remove(); });
+    });
+    $all("[data-tip], [data-chart-item], [data-donut-slice]").forEach(function (el) {
+      var data = null;
+      if (el.hasAttribute("data-tip")) {
+        try {
+          var parsed = JSON.parse(el.getAttribute("data-tip"));
+          if (parsed && typeof parsed === "object") {
+            data = {
+              title: parsed.title || "",
+              value: parsed.value || "",
+              rows: Array.isArray(parsed.rows) ? parsed.rows : [],
+              hint: parsed.hint || ""
+            };
+          }
+        } catch (err) { data = null; }
       }
-      if (!titleEl) return;
-      var text = titleEl.textContent;
-      group.setAttribute("data-tip", text);
-      group.setAttribute("aria-label", text);
-      titleEl.remove();
+      if (!data) {
+        var text = "";
+        var titles = el.querySelectorAll("title");
+        if (titles.length) text = titles[0].textContent;
+        if (text) data = { title: "", value: text, rows: [], hint: "" };
+      }
+      if (data) {
+        el._tipData = data;
+        if (!el.getAttribute("aria-label") && data.title && data.value) {
+          el.setAttribute("aria-label", data.title + " " + data.value);
+        }
+      }
     });
 
+    // 单例多行 tooltip 节点：子节点一次创建，更新时只改 textContent，杜绝 HTML 注入。
     var tip = document.createElement("div");
     tip.className = "chart-tooltip";
+    tip.id = "chart-tooltip";
     tip.setAttribute("role", "tooltip");
+    var tipTitle = document.createElement("div");
+    tipTitle.className = "chart-tip-title";
+    var tipValue = document.createElement("div");
+    tipValue.className = "chart-tip-value";
+    var tipRows = document.createElement("div");
+    tipRows.className = "chart-tip-rows";
+    var tipHint = document.createElement("div");
+    tipHint.className = "chart-tip-hint";
+    var tipInner = document.createElement("div");
+    tipInner.className = "chart-tip-inner";
+    tipInner.appendChild(tipTitle);
+    tipInner.appendChild(tipValue);
+    tipInner.appendChild(tipRows);
+    tipInner.appendChild(tipHint);
+    tip.appendChild(tipInner);
     document.body.appendChild(tip);
-    var active = null;
 
-    function hide() {
-      tip.classList.remove("show");
-      if (active) active.classList.remove("active");
-      active = null;
+    var activeEl = null;
+    var lastTipEl = null;
+    var describedEl = null;
+    var tableHoverEl = null;
+    var selectedBandKey = null;
+    var lastBandKeyToggleAt = 0;
+    var highlightedRows = [];
+
+    function renderTipData(data) {
+      tipTitle.textContent = data.title || "";
+      tipValue.textContent = data.value || "";
+      tipRows.textContent = "";
+      (data.rows || []).forEach(function (pair) {
+        if (!pair || pair.length < 2) return;
+        var row = document.createElement("div");
+        row.className = "chart-tip-row";
+        var k = document.createElement("span");
+        k.className = "chart-tip-row-k";
+        k.textContent = pair[0];
+        var v = document.createElement("span");
+        v.className = "chart-tip-row-v";
+        v.textContent = pair[1];
+        row.appendChild(k);
+        row.appendChild(v);
+        tipRows.appendChild(row);
+      });
+      tipHint.textContent = data.hint || "";
     }
-    function show(group, ev) {
-      var text = group.getAttribute("data-tip");
-      if (!text) return;
-      if (active && active !== group) active.classList.remove("active");
-      active = group;
-      group.classList.add("active");
-      tip.textContent = text;
-      tip.classList.add("show");
-      tip.classList.remove("below");
-      var x = ev.clientX;
-      var y = ev.clientY;
-      tip.style.left = x + "px";
-      tip.style.top = y + "px";
-      var box = tip.getBoundingClientRect();
-      var half = box.width / 2;
-      x = Math.max(half + 8, Math.min(window.innerWidth - half - 8, x));
-      if (y - box.height - 12 < 8) {
-        tip.classList.add("below");
-        tip.style.top = (y + 6) + "px";
-      } else {
-        tip.style.top = y + "px";
+
+    function anchorPoint(anchorEl, ev) {
+      var x = null;
+      var y = null;
+      var ax = anchorEl.getAttribute("data-ax");
+      var ay = anchorEl.getAttribute("data-ay");
+      var svg = anchorEl.ownerSVGElement;
+      if (ax !== null && ay !== null && svg && svg.getScreenCTM && svg.createSVGPoint) {
+        try {
+          var pt = svg.createSVGPoint();
+          pt.x = parseFloat(ax);
+          pt.y = parseFloat(ay);
+          var sp = pt.matrixTransform(svg.getScreenCTM());
+          x = sp.x;
+          y = sp.y;
+        } catch (err) { x = null; y = null; }
       }
-      tip.style.left = x + "px";
+      if (x === null && anchorEl.hasAttribute("data-donut-legend")) {
+        var lrect = anchorEl.getBoundingClientRect();
+        x = lrect.left + lrect.width / 2;
+        y = lrect.top;
+      }
+      if (x === null && ev && ev.type !== "focusin" && (ev.clientX || ev.clientY)) {
+        x = ev.clientX;
+        y = ev.clientY;
+      }
+      if (x === null) {
+        var fallbackSvg = anchorEl.closest("svg") || anchorEl;
+        var rect = fallbackSvg.getBoundingClientRect();
+        x = rect.left + rect.width / 2;
+        y = rect.top + 12;
+      }
+      return { x: x, y: y };
+    }
+
+    function positionTip(anchorEl, ev, instant) {
+      var point = anchorPoint(anchorEl, ev);
+      var x = point.x;
+      var y = point.y;
+
+      // width/height 不受 translate3d 影响，可直接读取用于边界钳制。
+      var box = tip.getBoundingClientRect();
+      var w = box.width;
+      var h = box.height;
+      var minLeft = 8;
+      var maxLeft = Math.max(minLeft, window.innerWidth - w - 8);
+      var left = Math.min(maxLeft, Math.max(minLeft, x - w / 2));
+      var top = y - h - 12;
+      if (top < 8) top = y + 16;
+      if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h - 8);
+
+      // 首次出现或滚动跟随时瞬时落位（不从屏外飞入），其余在相邻数据点间平滑滑行。
+      if (instant || !tip._initialized) {
+        tip.classList.add("no-anim");
+        tip.style.transform = "translate3d(" + Math.round(left) + "px, " + Math.round(top) + "px, 0)";
+        void tip.offsetWidth;
+        tip.classList.remove("no-anim");
+        tip._initialized = true;
+      } else {
+        tip.style.transform = "translate3d(" + Math.round(left) + "px, " + Math.round(top) + "px, 0)";
+      }
+    }
+
+    function clearMonthHighlight() {
+      highlightedRows.forEach(function (tr) { tr.classList.remove("is-highlighted"); });
+      highlightedRows = [];
+    }
+    function highlightMonthRow(key) {
+      clearMonthHighlight();
+      if (!key) return;
+      $all("tr[data-month-row]").forEach(function (tr) {
+        if (tr.getAttribute("data-month-row") === key && isVisible(tr)) {
+          tr.classList.add("is-highlighted");
+          highlightedRows.push(tr);
+        }
+      });
+    }
+
+    // 缓存环形图中心默认文本，移开后恢复总额显示。
+    $all("[data-donut]").forEach(function (root) {
+      var svg = root.querySelector(".donut-svg");
+      if (!svg) return;
+      var cv = svg.querySelector(".donut-center-value");
+      var cl = svg.querySelector(".donut-center-label");
+      root._centerDefaults = {
+        value: cv ? cv.textContent : "",
+        label: cl ? cl.textContent : ""
+      };
+    });
+
+    function clearCrosshair() {
+      $all("svg.crosshair-on").forEach(function (svg) {
+        svg.classList.remove("crosshair-on", "crosshair-empty");
+      });
+    }
+
+    // 共享十字准星：只改 style.transform，由 CSS transition 插值滑行。
+    function setLineCrosshair(el) {
+      var svg = el ? el.closest("svg") : null;
+      if (!svg || !svg.querySelector(".chart-crosshair")) { clearCrosshair(); return; }
+      var bandTrack = svg.querySelector(".chart-band-track");
+      var guideTrack = svg.querySelector(".chart-guide-track");
+      var dotTrack = svg.querySelector(".chart-dot-track");
+      var bandX = el.getAttribute("data-band-x");
+      var ax = el.getAttribute("data-ax");
+      var ay = el.getAttribute("data-ay");
+      // 若参考线之前未显示，先瞬时放到目标列再淡入，避免从上一张图位置滑入。
+      var wasOn = svg.classList.contains("crosshair-on");
+      if (!wasOn) {
+        [bandTrack, guideTrack, dotTrack].forEach(function (track) {
+          if (track) track.style.transition = "none";
+        });
+      }
+      if (bandTrack && bandX !== null) bandTrack.style.transform = "translate(" + bandX + "px, 0px)";
+      if (guideTrack && ax !== null) guideTrack.style.transform = "translate(" + ax + "px, 0px)";
+      if (dotTrack && ax !== null && ay !== null) dotTrack.style.transform = "translate(" + ax + "px, " + ay + "px)";
+      if (!wasOn) {
+        void svg.getBoundingClientRect();
+        [bandTrack, guideTrack, dotTrack].forEach(function (track) {
+          if (track) track.style.transition = "";
+        });
+      }
+      svg.classList.toggle("crosshair-empty", el.getAttribute("data-has-value") === "0");
+      svg.classList.add("crosshair-on");
+    }
+
+    // 环形图中心文本快速淡出换字再淡入（token 防快速切换竞态）。
+    function swapCenterText(node, text) {
+      if (!node || node.textContent === text) return;
+      node._swapToken = (node._swapToken || 0) + 1;
+      var token = node._swapToken;
+      if (node._swapAnim) node._swapAnim.cancel();
+      if (reduceMotion() || typeof node.animate !== "function") {
+        node.textContent = text;
+        return;
+      }
+      var out = node.animate([{ opacity: 1 }, { opacity: 0.12 }], { duration: 65, easing: "ease-in" });
+      node._swapAnim = out;
+      out.onfinish = function () {
+        if (node._swapToken !== token) return;
+        node.textContent = text;
+        var inn = node.animate([{ opacity: 0.12 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+        node._swapAnim = inn;
+      };
+    }
+
+    function clearDonut(root, instantCenter) {
+      if (!root) return;
+      $all("[data-donut-slice].is-active", root).forEach(function (el) { el.classList.remove("is-active"); });
+      var svg = root.querySelector(".donut-svg");
+      if (svg) {
+        svg.classList.remove("has-active-slice");
+        root._ringActive = false;
+        var ring = svg.querySelector(".donut-active-ring");
+        if (ring) ring.classList.remove("show");
+        var cv = svg.querySelector(".donut-center-value");
+        var cl = svg.querySelector(".donut-center-label");
+        if (root._centerDefaults) {
+          if (instantCenter) {
+            if (cv && cv._swapAnim) cv._swapAnim.cancel();
+            if (cl && cl._swapAnim) cl._swapAnim.cancel();
+            if (cv) cv.textContent = root._centerDefaults.value;
+            if (cl) cl.textContent = root._centerDefaults.label;
+          } else {
+            swapCenterText(cv, root._centerDefaults.value);
+            swapCenterText(cl, root._centerDefaults.label);
+          }
+          if (cv) {
+            cv.style.opacity = "";
+            cv.classList.remove("is-long");
+          }
+        }
+      }
+    }
+
+    function clearActive(instant) {
+      if (activeEl) {
+        activeEl.classList.remove("active");
+        var donutRoot = activeEl.closest("[data-donut]");
+        if (donutRoot) clearDonut(donutRoot, instant);
+      }
+      activeEl = null;
+      lastTipEl = null;
+      clearCrosshair();
+      if (describedEl) {
+        describedEl.removeAttribute("aria-describedby");
+        describedEl = null;
+      }
+      if (tableHoverEl) {
+        tableHoverEl.classList.remove("is-table-hover");
+        tableHoverEl = null;
+      }
+      clearMonthHighlight();
+      if (instant) tip.classList.add("no-anim");
+      tip.classList.remove("show");
+      if (instant) {
+        void tip.offsetWidth;
+        tip.classList.remove("no-anim");
+      }
+    }
+
+    function activateDonut(el, ev) {
+      var root = el.closest("[data-donut]");
+      if (!root) return;
+      var index = el.getAttribute("data-donut-slice");
+      var svg = root.querySelector(".donut-svg");
+      if (activeEl && activeEl !== el) activeEl.classList.remove("active");
+      $all("[data-donut-slice]", root).forEach(function (node) {
+        node.classList.toggle("is-active", node.getAttribute("data-donut-slice") === index);
+      });
+      if (svg) {
+        svg.classList.add("has-active-slice");
+        // 不搬动扇区 DOM；高亮环通过 inline style 改 dasharray/offset 触发 CSS 连续形变过渡。
+        var srcCircle = svg.querySelector('[data-donut-slice="' + index + '"] circle');
+        var ring = svg.querySelector(".donut-active-ring");
+        if (srcCircle && ring) {
+          // 刚进入环形图时直接落位淡入；在扇区之间连续移动时让弧长与角度平滑形变到新扇区。
+          var freshEnter = !root._ringActive;
+          if (freshEnter) ring.style.transition = "none";
+          ring.style.strokeDasharray = srcCircle.getAttribute("stroke-dasharray") || "";
+          ring.style.strokeDashoffset = srcCircle.getAttribute("stroke-dashoffset") || "";
+          var prevClass = ring.getAttribute("data-color-class");
+          if (prevClass) ring.classList.remove(prevClass);
+          var colorClass = (srcCircle.getAttribute("class") || "").split(/\s+/)[0];
+          if (colorClass) {
+            ring.classList.add(colorClass);
+            ring.setAttribute("data-color-class", colorClass);
+          }
+          if (freshEnter) {
+            void ring.getBoundingClientRect();
+            ring.style.transition = "";
+          }
+          root._ringActive = true;
+          ring.classList.add("show");
+        }
+        var cv = svg.querySelector(".donut-center-value");
+        var cl = svg.querySelector(".donut-center-label");
+        var centerValue = el.getAttribute("data-center-value") || "";
+        if (cv && centerValue) {
+          swapCenterText(cv, centerValue);
+          cv.classList.toggle("is-long", centerValue.length > 9);
+        }
+        if (cl) swapCenterText(cl, el.getAttribute("data-center-label") || "");
+      }
+      activeEl = el;
+      el.classList.add("active");
+    }
+
+    function showFor(el, ev) {
+      if (!el || !isVisible(el)) return;
+      var wasOpen = tip.classList.contains("show");
+      if (activeEl && activeEl !== el) {
+        activeEl.classList.remove("active");
+        var prevDonut = activeEl.closest("[data-donut]");
+        if (prevDonut) clearDonut(prevDonut, false);
+      }
+      if (el.closest("[data-donut]")) {
+        clearCrosshair();
+        activateDonut(el, ev);
+      } else {
+        activeEl = el;
+        el.classList.add("active");
+        if (el.classList.contains("chart-slot")) setLineCrosshair(el);
+        else clearCrosshair();
+        highlightMonthRow(el.getAttribute("data-row-key"));
+      }
+
+      var data = el._tipData;
+      if (!data) { tip.classList.remove("show"); lastTipEl = null; return; }
+      renderTipData(data);
+      tip.classList.add("show");
+      positionTip(el, ev, false);
+
+      // 内容微过渡：首次弹出用轻微上浮淡入，相邻点切换只做轻柔交叉淡入，气泡本体平滑滑行；
+      // 同一元素重复触发（如悬停后再点按）不重复闪动。
+      if (!wasOpen || lastTipEl !== el) {
+        if (!wasOpen || tip._lastTargetOwner !== ownerRootOf(el)) {
+          animateNode(tipInner, [
+            { opacity: 0.2, transform: wasOpen ? "none" : "translateY(4px)" },
+            { opacity: 1, transform: "none" }
+          ], { duration: 170, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+        } else {
+          animateNode(tipInner, [{ opacity: 0.45 }, { opacity: 1 }], { duration: 130, easing: "ease-out" });
+        }
+      }
+      tip._lastTargetOwner = ownerRootOf(el);
+      lastTipEl = el;
+    }
+
+    function ownerRootOf(el) {
+      return el.closest("svg") || el.closest("[data-donut]") || el;
+    }
+
+    function pulseShiftTable() {
+      $all("[data-shift-detail-panel] .table-scroll").forEach(function (wrap) {
+        animateNode(wrap, [{ opacity: 0.4 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+      });
+    }
+
+    // 分桶筛选：严格按服务端下发的日期列表匹配班次明细行。
+    function clearBandFilter() {
+      if (selectedBandKey === null) return;
+      selectedBandKey = null;
+      $all("[data-band-select]").forEach(function (el) {
+        el.classList.remove("is-selected");
+        el.setAttribute("aria-pressed", "false");
+      });
+      $all("svg.is-band-filtering").forEach(function (svg) { svg.classList.remove("is-band-filtering"); });
+      $all("[data-shift-detail-panel] tbody tr[data-shift-date]").forEach(function (tr) {
+        tr.hidden = false;
+      });
+      $all("[data-band-filter-bar]").forEach(function (bar) { bar.hidden = true; });
+      pulseShiftTable();
+    }
+
+    function toggleBandFilter(rowEl) {
+      var key = rowEl.getAttribute("data-band-select");
+      if (selectedBandKey === key) { clearBandFilter(); return; }
+
+      var rawDates = rowEl.getAttribute("data-dates") || "";
+      var dates = rawDates ? rawDates.split(",") : [];
+      var dateMap = Object.create(null);
+      dates.forEach(function (d) { dateMap[d] = true; });
+
+      selectedBandKey = key;
+      $all("[data-band-select]").forEach(function (el) {
+        var on = el === rowEl;
+        el.classList.toggle("is-selected", on);
+        el.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      var svg = rowEl.closest("svg");
+      if (svg) svg.classList.add("is-band-filtering");
+      $all("[data-shift-detail-panel] tbody tr[data-shift-date]").forEach(function (tr) {
+        tr.hidden = !dateMap[tr.getAttribute("data-shift-date")];
+      });
+
+      $all("[data-band-filter-bar]").forEach(function (bar) { bar.hidden = false; });
+      $all("[data-band-filter-text]").forEach(function (node) {
+        node.textContent = fmt("chart.band_filter_active", { label: rowEl.getAttribute("data-band-label") || "", n: dates.length });
+      });
+      pulseShiftTable();
+
+      // 班次明细表在分桶图上方：选中后平滑滚动过去让筛选结果立即可见。
+      var panel = $("[data-shift-detail-panel]");
+      if (panel && panel.scrollIntoView) {
+        panel.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "start" });
+      }
+    }
+
+    // 指标切换免刷新：切换 hidden 后给新面板一个快速上浮淡入过渡（取消旧动画防快速连点叠加）。
+    function activateMetricPanel(section, key, pushUrl) {
+      if (!section || !key) return false;
+      var panelsWrap = section.querySelector("[data-metric-panels]");
+      if (!panelsWrap) return false;
+      var prevPanel = null;
+      Array.prototype.forEach.call(panelsWrap.children, function (panel) {
+        if (!panel.hidden) prevPanel = panel;
+      });
+      var prevKey = prevPanel ? prevPanel.getAttribute("data-metric-panel") : null;
+      var targetPanel = null;
+      Array.prototype.forEach.call(panelsWrap.children, function (panel) {
+        var match = panel.getAttribute("data-metric-panel") === key;
+        panel.hidden = !match;
+        if (match) targetPanel = panel;
+        if (panel._enterAnim) { panel._enterAnim.cancel(); panel._enterAnim = null; }
+      });
+      if (!targetPanel) return false;
+
+      $all("a[data-metric-link]", section).forEach(function (link) {
+        link.classList.toggle("active", link.getAttribute("data-metric-link") === key);
+      });
+      clearActive(true);
+
+      if (prevKey !== key) {
+        targetPanel._enterAnim = animateNode(
+          targetPanel,
+          [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "translateY(0px)" }],
+          { duration: 280, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }
+        );
+      }
+
+      if (pushUrl !== false && window.history && window.history.pushState) {
+        try {
+          var url = new URL(window.location.href);
+          url.searchParams.set("metric", key);
+          window.history.pushState({ metric: key }, "", url.pathname + url.search + url.hash);
+        } catch (err) { /* 隐私模式等限制 history 时保留内存切换 */ }
+      }
+      return true;
+    }
+
+    // 事件委托：悬停、触屏点按预览、键盘聚焦、方向键漫游、Esc 关闭。
+    function chartItemFromEvent(e) {
+      var target = e.target;
+      if (!target || !target.closest) return null;
+      return target.closest("[data-chart-item], [data-donut-slice]");
     }
 
     document.addEventListener("pointermove", function (e) {
-      var target = e.target && e.target.closest ? e.target.closest(".chart-row, .chart-col, .chart-point") : null;
-      if (!target || !target.closest(".chart-svg")) { hide(); return; }
-      show(target, e);
+      var item = chartItemFromEvent(e);
+      if (!item || !isVisible(item)) {
+        if (activeEl && document.activeElement !== activeEl && !(document.activeElement && document.activeElement.closest("[data-donut-slice]") === activeEl)) {
+          clearActive();
+        }
+        return;
+      }
+      if (item === activeEl && !item.closest("[data-donut]")) return;
+      showFor(item, e);
     });
+
     document.addEventListener("pointerdown", function (e) {
-      var target = e.target && e.target.closest ? e.target.closest(".chart-row, .chart-col, .chart-point") : null;
-      if (!target || !target.closest(".chart-svg")) { hide(); return; }
-      show(target, e);
+      var target = e.target;
+      var item = target && target.closest ? target.closest("[data-chart-item], [data-donut-slice]") : null;
+      if (item && isVisible(item)) {
+        // 触屏点按立即给视觉/提示反馈；不阻止默认行为，保证 <a> 单击直接跳转。
+        showFor(item, e);
+        return;
+      }
+      if (target && target.closest && target.closest("[data-band-filter-bar]")) return;
+      clearActive();
     });
-    document.addEventListener("pointerleave", hide);
-    document.addEventListener("scroll", hide, true);
+
+    document.addEventListener("focusin", function (e) {
+      var target = e.target;
+      if (!target || !target.closest) return;
+      // 图例链接在 <li data-tip> 内：向上找到承载 tooltip 的图例行。
+      var holder = target.closest("[data-tip], [data-donut-slice], [data-chart-item]");
+      if (!holder || !isVisible(holder)) { clearActive(); return; }
+      showFor(holder, e);
+      if (describedEl && describedEl !== target) describedEl.removeAttribute("aria-describedby");
+      describedEl = target;
+      target.setAttribute("aria-describedby", tip.id);
+    });
+
+    document.addEventListener("focusout", function () {
+      setTimeout(function () {
+        var current = document.activeElement;
+        if (!current || !current.closest || !current.closest("[data-tip], [data-donut-slice], [data-chart-item]")) {
+          clearActive();
+        }
+      }, 0);
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        clearActive();
+        clearBandFilter();
+        return;
+      }
+      var current = document.activeElement;
+      if (!current || !current.closest) return;
+
+      // 分桶按钮语义：<g role="button"> 无原生键盘激活行为，手动响应 Enter 与 Space。
+      if (current.hasAttribute("data-band-select") && (e.key === "Enter" || e.key === " " || e.key === "Spacebar")) {
+        e.preventDefault();
+        lastBandKeyToggleAt = Date.now();
+        toggleBandFilter(current);
+        return;
+      }
+
+      var step = 0;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") step = 1;
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") step = -1;
+      if (!step) return;
+
+      var scope = current.closest("svg") || current.closest(".donut-legend");
+      if (!scope) return;
+      var selector = scope.matches("svg.donut-svg") ? "[data-donut-slice]" : (scope.classList.contains("donut-legend") ? "a.legend-link" : "[data-chart-item]");
+      var candidates = $all(selector, scope).filter(function (el) {
+        if (!isVisible(el)) return false;
+        if (scope.classList.contains("donut-legend")) return true;
+        return el.tagName.toLowerCase() === "a" || el.hasAttribute("tabindex");
+      });
+      if (!candidates.length) return;
+      var idx = -1;
+      candidates.forEach(function (el, i) { if (el === current || el.contains(current)) idx = i; });
+      if (idx < 0) return;
+      e.preventDefault();
+      var nextEl = candidates[(idx + step + candidates.length) % candidates.length];
+      if (nextEl && nextEl.focus) nextEl.focus();
+    });
+
+    // 点击：指标链接拦截走免刷新切换；分桶行切换筛选；其余 <a> 全部交给浏览器原生跳转。
+    document.addEventListener("click", function (e) {
+      var target = e.target;
+      if (!target || !target.closest) return;
+
+      var metricLink = target.closest("a[data-metric-link]");
+      if (metricLink && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        var section = metricLink.closest("[data-metric-section]");
+        if (section && activateMetricPanel(section, metricLink.getAttribute("data-metric-link"), true)) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (target.closest("[data-band-clear]")) {
+        clearBandFilter();
+        return;
+      }
+      if (target.closest("[data-band-locate]")) {
+        var panel = $("[data-shift-detail-panel]");
+        if (panel && panel.scrollIntoView) {
+          panel.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "start" });
+        }
+        return;
+      }
+
+      // 分桶行点击筛选：键盘触发已在 keydown 处理，此处跳过其紧随的合成 click 防重复切换。
+      var bandRow = target.closest("[data-band-select]");
+      if (bandRow) {
+        if (Date.now() - lastBandKeyToggleAt < 300) return;
+        toggleBandFilter(bandRow);
+      }
+    });
+
+    // 表格行反向高亮图表对应月份柱/槽位（独立类名，不与提示层 active 状态互相覆盖）。
+    document.addEventListener("pointerover", function (e) {
+      var tr = e.target && e.target.closest ? e.target.closest("tr[data-month-row]") : null;
+      if (!tr) return;
+      if (tableHoverEl) tableHoverEl.classList.remove("is-table-hover");
+      tableHoverEl = null;
+      var key = tr.getAttribute("data-month-row");
+      $all("[data-row-key]").forEach(function (el) {
+        if (isVisible(el) && el.getAttribute("data-row-key") === key) {
+          el.classList.add("is-table-hover");
+          tableHoverEl = el;
+        }
+      });
+    });
+    document.addEventListener("pointerout", function (e) {
+      var tr = e.target && e.target.closest ? e.target.closest("tr[data-month-row]") : null;
+      if (!tr) return;
+      if (e.relatedTarget && tr.contains(e.relatedTarget)) return;
+      if (tableHoverEl) {
+        tableHoverEl.classList.remove("is-table-hover");
+        tableHoverEl = null;
+      }
+    });
+
+    window.addEventListener("popstate", function () {
+      var section = $("[data-metric-section]");
+      if (!section) return;
+      try {
+        var key = new URL(window.location.href).searchParams.get("metric");
+        if (!key) {
+          var first = section.querySelector("a[data-metric-link]");
+          key = first ? first.getAttribute("data-metric-link") : "";
+        }
+        if (key) activateMetricPanel(section, key, false);
+      } catch (err) { /* 忽略非法 history 状态 */ }
+    });
+
+    document.addEventListener("scroll", function (e) {
+      // 键盘聚焦触发 .chart-scroll 内部横向滚动时提示紧贴锚点跟随（不延迟甩尾）；
+      // 仅当锚点滚出该滚动容器可视范围或页面本身滚动时才隐藏。
+      var target = e.target;
+      if (activeEl && target && target.nodeType === 1 && target.contains(activeEl)) {
+        var pt = anchorPoint(activeEl, null);
+        var box = target.getBoundingClientRect();
+        if (pt.x >= box.left - 8 && pt.x <= box.right + 8) {
+          positionTip(activeEl, null, true);
+          return;
+        }
+      }
+      clearActive(true);
+    }, true);
+    window.addEventListener("resize", function () { clearActive(true); });
+    document.addEventListener("pointerleave", function () { clearActive(false); });
   }
 
   /* ---------- 自定义日期 / 月份 / 时间选择面板 ---------- */

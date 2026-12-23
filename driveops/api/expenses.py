@@ -57,6 +57,7 @@ def list_expenses(
     date_to: str | None = Query(default=None),
     shift_date: str | None = Query(default=None),
     category: int | None = Query(default=None),
+    uncategorized: bool = Query(default=False),
     kw: str | None = Query(default=None, max_length=64),
     sort: str = Query(default="date", pattern="^(date|amount)$"),
     direction: str = Query(default="desc", pattern="^(asc|desc)$"),
@@ -64,7 +65,8 @@ def list_expenses(
     offset: int = Query(default=0, ge=0),
 ) -> dict:
     return ok(expenses.list_expenses(conn, date_from=date_from, date_to=date_to, shift_date=shift_date,
-                                     category_id=category, kw=kw, sort=sort, direction=direction,
+                                     category_id=category, uncategorized=uncategorized,
+                                     kw=kw, sort=sort, direction=direction,
                                      limit=limit, offset=offset))
 
 

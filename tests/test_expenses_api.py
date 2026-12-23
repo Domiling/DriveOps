@@ -183,3 +183,28 @@ def test_expense_delete_soft_and_audit(client, authed, db_conn: sqlite3.Connecti
         "SELECT action FROM audit_log WHERE entity_type = 'expense' ORDER BY id"
     ).fetchall()
     assert [r["action"] for r in audit_rows] == ["expense.create", "expense.delete"]
+
+
+def test_expense_uncategorized_filter_param(client, authed):
+    """未分类支出筛选：API uncategorized 与页面 category=none 参数可用且行为确定。"""
+    cat = make_expense_category(client, authed, name="分类筛选测试")
+    make_expense(client, authed, cat["id"], "2026-03-05", amount="33.00")
+
+    all_rows = client.get(EXP_API, params={"category": cat["id"]}).json()["data"]["total"]
+    assert all_rows == 1
+
+    # 当前模型支出必有分类（category_id NOT NULL），uncategorized=true 命中 0 条且不报错；
+    # 与 category 同时传入时优先按未分类口径执行。
+    uncat = client.get(EXP_API, params={"uncategorized": "true"}).json()["data"]
+    assert uncat["total"] == 0
+    both = client.get(EXP_API, params={"uncategorized": "true", "category": cat["id"]}).json()["data"]
+    assert both["total"] == 0
+
+    page = client.get("/expenses?category=none")
+    assert page.status_code == 200
+    assert '<option value="none" selected>未分类</option>' in page.text
+    assert 'href="/expenses">' in page.text  # 重置按钮可见
+
+    page_cat = client.get(f"/expenses?category={cat['id']}")
+    assert page_cat.status_code == 200
+    assert f'<option value="{cat["id"]}" selected>' in page_cat.text

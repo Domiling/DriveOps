@@ -63,7 +63,7 @@
   {% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
 </section>
 
-<section class="panel">
+<section class="panel" data-shift-detail-panel>
   <div class="panel-head">{{ t('reports.shift_detail') }}</div>
   {% if data.shifts %}
   <div class="table-scroll">
@@ -81,7 +81,7 @@
       </thead>
       <tbody>
         {% for s in data.shifts %}
-        <tr>
+        <tr data-shift-date="{{ s.work_date }}">
           <td class="strong">{{ s.work_date }}</td>
           <td>{{ s.start_time }}–{{ s.end_time }}{% if s.crosses_midnight %} <span class="badge muted">{{ t('shifts.cross') }}</span>{% endif %}</td>
           <td class="num">{{ s.duration_minutes | dur }}</td>
@@ -102,6 +102,13 @@
   <div class="panel-head">{{ t('reports.hourly_band_title') }}</div>
   {% if data.shifts %}
   {% if chart_data.hourly_bands %}{{ hbar(chart_data.hourly_bands) }}{% endif %}
+  <div class="band-filter-bar" data-band-filter-bar hidden>
+    <span class="band-filter-text" data-band-filter-text aria-live="polite"></span>
+    <div class="band-filter-actions">
+      <button type="button" class="btn small" data-band-locate>{{ t('chart.locate_shifts') }}</button>
+      <button type="button" class="btn small" data-band-clear>{{ t('chart.clear_band_filter') }}</button>
+    </div>
+  </div>
   <p class="muted">
     {% if data.hourly_bands.best %}{{ t('reports.hourly_best', date=data.hourly_bands.best.work_date, hourly=data.hourly_bands.best.hourly, received=data.hourly_bands.best.received) }}<br>{% endif %}
     {% if data.hourly_bands.worst %}{{ t('reports.hourly_worst', date=data.hourly_bands.worst.work_date, hourly=data.hourly_bands.worst.hourly, received=data.hourly_bands.worst.received) }}<br>{% endif %}
@@ -128,14 +135,20 @@
   </form>
 </div>
 
-<section class="panel">
+<section class="panel" data-metric-section>
   <div class="metric-links">
     <span>{{ t('reports.metric') }}</span>
     {% for key, label in metric_options %}
-    <a class="link {{ 'active' if key == metric }}" href="/reports?tab=yearly&amp;year={{ year_value }}&amp;metric={{ key }}">{{ label }}</a>
+    <a class="link {{ 'active' if key == metric }}" href="/reports?tab=yearly&amp;year={{ year_value }}&amp;metric={{ key }}" data-metric-link="{{ key }}">{{ label }}</a>
     {% endfor %}
   </div>
-  {% if chart_data.yearly %}{{ vbar(chart_data.yearly) }}{% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
+  <div class="metric-panels" data-metric-panels>
+    {% for key, label in metric_options %}
+    <div class="metric-panel" data-metric-panel="{{ key }}"{% if key != metric %} hidden{% endif %}>
+      {% if metric_panels[key] %}{{ vbar(metric_panels[key]) }}{% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
 </section>
 
 <section class="panel">
@@ -157,7 +170,7 @@
       </thead>
       <tbody>
         {% for m in data.months %}
-        <tr>
+        <tr data-month-row="{{ m.month }}">
           <td class="strong">{{ m.month }}</td>
           <td class="num">{{ m.shift_count or '—' }}</td>
           <td class="num">{{ m.order_count or '—' }}</td>
@@ -206,14 +219,20 @@
   </form>
 </div>
 
-<section class="panel">
+<section class="panel" data-metric-section>
   <div class="metric-links">
     <span>{{ t('reports.metric') }}</span>
     {% for key, label in metric_options %}
-    <a class="link {{ 'active' if key == metric }}" href="/reports?tab=efficiency&amp;year={{ year_value }}&amp;metric={{ key }}">{{ label }}</a>
+    <a class="link {{ 'active' if key == metric }}" href="/reports?tab=efficiency&amp;year={{ year_value }}&amp;metric={{ key }}" data-metric-link="{{ key }}">{{ label }}</a>
     {% endfor %}
   </div>
-  {% if chart_data.efficiency %}{{ linechart(chart_data.efficiency) }}{% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
+  <div class="metric-panels" data-metric-panels>
+    {% for key, label in metric_options %}
+    <div class="metric-panel" data-metric-panel="{{ key }}"{% if key != metric %} hidden{% endif %}>
+      {% if metric_panels[key] %}{{ linechart(metric_panels[key]) }}{% else %}<div class="empty">{{ t('reports.no_data') }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
 </section>
 
 <section class="panel">
@@ -233,7 +252,7 @@
       </thead>
       <tbody>
         {% for m in data.months %}
-        <tr>
+        <tr data-month-row="{{ m.month }}">
           <td class="strong">{{ m.month }}</td>
           <td class="num">{{ m.shift_count or '—' }}</td>
           <td class="num">{{ m.order_count or '—' }}</td>

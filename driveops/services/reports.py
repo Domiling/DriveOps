@@ -306,19 +306,28 @@ def monthly(conn: sqlite3.Connection, cfg, month: object) -> dict:
     # 班次时薪分布：可计算时薪的班次分桶计数，并给出两端记录；
     # 零时长班次（理论上是防御分支）单独计数、不计入分布。
     band_counts = [0] * (len(_HOURLY_BAND_EDGES) + 1)
+    # 各桶对应的班次出门日期列表：供图表点选分桶时与班次明细表联动，
+    # 分桶判定仍只由本层完成，前端不做阈值比较。
+    band_dates: list[list[str]] = [[] for _ in band_counts]
     hourly_rows: list[tuple[Decimal, dict]] = []
     skipped = 0
     for s in shift_detail:
         if s["hourly"] is None:
             skipped += 1
             continue
-        band_counts[_hourly_band_index(s["hourly"])] += 1
+        band_index = _hourly_band_index(s["hourly"])
+        band_counts[band_index] += 1
+        band_dates[band_index].append(s["work_date"])
         hourly_rows.append((Decimal(s["hourly"]), s))
     best = max(hourly_rows, key=lambda item: item[0])[1] if hourly_rows else None
     worst = min(hourly_rows, key=lambda item: item[0])[1] if hourly_rows else None
     hourly_bands = {
         "bands": [
-            {"label": i18n.t(key), "shift_count": band_counts[index]}
+            {
+                "label": i18n.t(key),
+                "shift_count": band_counts[index],
+                "dates": band_dates[index],
+            }
             for index, key in enumerate(_HOURLY_BAND_LABEL_KEYS)
         ],
         "best": best,

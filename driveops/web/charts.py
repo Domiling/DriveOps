@@ -8,9 +8,12 @@
 from __future__ import annotations
 
 import unicodedata
+from datetime import date
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
+from urllib.parse import urlencode
 
 from .. import i18n
+from ..timeutil import month_range
 
 # 横向条形图布局参数（SVG 用户单位，与 viewBox 一致）。
 _WIDTH = Decimal("600")
@@ -137,6 +140,48 @@ def _value_decimal(item: dict, raw_key: str, minor_key: str, decimals: int) -> D
     if minor is not None:
         return Decimal(int(minor)).scaleb(-decimals)
     return _decimal(item[raw_key])
+
+
+# ---------- 交互视图数据（tooltip / 钻取链接 / 联动键） ----------
+
+
+def _tip(title: str, value: str, rows: list[tuple[str, str]] | None = None, hint: str = "") -> dict:
+    """构造结构化悬浮提示数据；前端只负责渲染文本节点，不做金额运算。"""
+    return {
+        "title": title,
+        "value": value,
+        "rows": [[label, text] for label, text in (rows or [])],
+        "hint": hint,
+    }
+
+
+def _money_text(raw: object, currency_symbol: str) -> str:
+    """把已格式化的金额字符串补上货币符号；空值或占位符统一显示 —。"""
+    if raw is None:
+        return "—"
+    text = str(raw).strip()
+    if not text or text == "—":
+        return "—"
+    return f"{currency_symbol}{text}"
+
+
+def _month_bounds(month: object) -> tuple[str, str] | None:
+    """由 YYYY-MM 推导含首尾的自然月日期范围；非法或缺失返回 None。"""
+    text = str(month or "").strip()
+    if len(text) != 7 or text[4] != "-" or not text[:4].isdigit() or not text[5:7].isdigit():
+        return None
+    year, mon = int(text[:4]), int(text[5:7])
+    if not (1 <= mon <= 12) or year < 1:
+        return None
+    return month_range(date(year, mon, 1))
+
+
+def _monthly_url(month: object) -> str | None:
+    """跳转到指定月份月度结算页的 URL。"""
+    bounds = _month_bounds(month)
+    if bounds is None:
+        return None
+    return "/reports?" + urlencode({"tab": "monthly", "month": str(month).strip()})
 
 
 # ---------- 坐标轴刻度与数字格式化（全部 Decimal） ----------
@@ -293,6 +338,12 @@ def horizontal_bars(
             "bar_y": _num(bar_y),
             "text_y": _num(text_y),
             "hit_y": _num(row_top),
+            "ax": _num(_BAR_X + bar_w),
+            "ay": _num(row_top + _ROW_HEIGHT / Decimal(2)),
+            "tip": item.get("tip"),
+            "dates": item.get("dates") or [],
+            "selectable": bool(item.get("selectable")),
+            "band_index": item.get("band_index"),
         })
 
     height = _PAD_Y * Decimal(2) + _ROW_HEIGHT * Decimal(len(rows))
@@ -367,6 +418,11 @@ def vertical_bars(
             "label_y": "",
             "hit_x": _num(center - slot_width / Decimal(2)),
             "hit_w": _num(slot_width),
+            "ax": _num(center),
+            "ay": _num(top if value >= zero else bottom),
+            "href": item.get("href"),
+            "tip": item.get("tip"),
+            "row_key": item.get("row_key"),
         }
         if item.get("display") is not None and value != zero:
             row["value_label"] = _compact_label(value, axis_prefix)
@@ -385,6 +441,7 @@ def vertical_bars(
         "plot_left": _num(_Y_LEFT),
         "plot_right": _num(_Y_RIGHT),
         "plot_top": _num(_Y_TOP),
+        "plot_bottom": _num(_Y_BOTTOM),
         "plot_height": _num(_Y_BOTTOM - _Y_TOP),
         "zero_y": _num(zero_y),
         "label_y": _num(_Y_LABEL_Y),
@@ -454,16 +511,19 @@ def line_chart(
     current: list[tuple[str, str, Decimal, str | None]] = []
     x_labels: list[dict] = []
     last_entry: tuple[str, str, Decimal, str | None] | None = None
+    slot_anchors: list[tuple[str, str, bool]] = []
     for index, (item, value) in enumerate(zip(items, parsed)):
         center = _Y_LEFT + (Decimal(index) + Decimal("0.5")) * slot_width
         x_labels.append({"label": item["label"], "x": _num(center)})
         if value is None:
+            slot_anchors.append((_num(center), _num(zero_y), False))
             if current:
                 segments.append(current)
                 current = []
             continue
         x_text = _num(center)
         y_text = _num(_y_of(value))
+        slot_anchors.append((x_text, y_text, True))
         display = item.get("display")
         entry = (x_text, y_text, value, display)
         points.append({
@@ -515,6 +575,23 @@ def line_chart(
     if last_entry is not None and last_entry[3]:
         last_label = _last_label(*last_entry)
 
+    # 整列交互槽位：覆盖包括 None（断线）月份在内的全部横轴档位，
+    # 前端按槽位吸附参考线与 tooltip，避免只在圆点小热区可交互。
+    slots: list[dict] = []
+    for index, (item, _value) in enumerate(zip(items, parsed)):
+        ax, ay, has_value = slot_anchors[index]
+        slots.append({
+            "index": index,
+            "x": ax,
+            "y": ay,
+            "hit_x": _num(_Y_LEFT + Decimal(index) * slot_width),
+            "slot_w": _num(slot_width),
+            "has_value": has_value,
+            "href": item.get("href") if has_value else None,
+            "tip": item.get("tip"),
+            "row_key": item.get("row_key"),
+        })
+
     return {
         "caption": caption,
         "aria_label": aria_label,
@@ -524,6 +601,10 @@ def line_chart(
         "height": _num(height),
         "plot_left": _num(_Y_LEFT),
         "plot_right": _num(_Y_RIGHT),
+        "plot_top": _num(top),
+        "plot_bottom": _num(bottom),
+        "plot_height": _num(plot_height),
+        "slot_w": _num(slot_width),
         "zero_y": zero_y_text,
         "label_y": _num(label_y),
         "tick_x": _num(_Y_TICK_X),
@@ -533,6 +614,7 @@ def line_chart(
         "area_positive": area_positive,
         "area_negative": area_negative,
         "points": points,
+        "slots": slots,
         "last_label": last_label,
         "x_labels": x_labels,
     }
@@ -621,6 +703,10 @@ def donut(
             "gap": _num(circumference - dash),
             "offset": _num(-cumulative),
             "percent": _format_number(pct, 1) + "%",
+            "index": index,
+            "tip": item.get("tip"),
+            "href": item.get("href"),
+            "center_label": item.get("center_label") or _format_number(pct, 1) + "%",
         })
         cumulative += dash
 
@@ -633,6 +719,7 @@ def donut(
         "center_label_y": _num(center + Decimal(18)),
         "radius": _num(radius),
         "ring": _num(ring),
+        "ring_active": _num(ring + Decimal(6)),
         "center_value": center_value,
         "center_label": center_label,
         "slices": slices,
@@ -663,21 +750,31 @@ def metric_options(tab: str) -> list[tuple[str, str]]:
     return [(key, i18n.t(label_key)) for key, label_key in metric_specs(tab)]
 
 
-def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
+def monthly_charts(
+    data: dict,
+    currency_symbol: str,
+    decimals: int = 2,
+    month: str | None = None,
+) -> dict:
     """月度数据看板的图表视图模型。
 
     平台到账与支出分类用环形图 + 图例（含占比、扣费与单均到账），
     接单时段分布用 24 档纵向柱状图（横轴每 3 小时一个刻度），班次
     时薪分布保留横向条形图。数值优先取整数最小单位，仅有带千分位
-    的格式化字符串（旧数据形状）时回退解析。
+    的格式化字符串（旧数据形状）时回退解析。交互所需的 tooltip 文本、
+    钻取链接与分桶日期均在此由服务端生成。
     """
+    month_value = month or (data.get("summary") or {}).get("month")
+    bounds = _month_bounds(month_value)
+    percent_label = i18n.t("chart.percent")
+
     platform_rows = data.get("by_platform") or []
     received_total = sum(
         _value_decimal(row, "received", "received_minor", decimals)
         for row in platform_rows
     ) if platform_rows else Decimal(0)
 
-    # 环形图只收正数项；图例与扇区共用同一套序号配色。
+    # 环形图只收正数项；图例与扇区共用同一套序号与配色。
     donut_items = []
     legend = []
     for row in platform_rows:
@@ -687,6 +784,24 @@ def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
         display = f"{currency_symbol}{row['received']}"
         per_order = row.get("received_per_order") or "—"
         deduction_text = row.get("deduction") or "0.00"
+        percent = _percent_text(value, received_total)
+        platform_id = row.get("platform_id")
+        href = None
+        if bounds and platform_id is not None:
+            href = "/orders?" + urlencode({
+                "date_from": bounds[0], "date_to": bounds[1], "platform": platform_id,
+            })
+        tip = _tip(
+            row["platform_name"],
+            display,
+            [
+                (percent_label, percent),
+                (i18n.t("reports.order_count"), str(row.get("order_count") or 0)),
+                (i18n.t("reports.deduction"), _money_text(deduction_text, currency_symbol)),
+                (i18n.t("reports.received_per_order"), _money_text(per_order, currency_symbol)),
+            ],
+            i18n.t("chart.open_orders") if href else "",
+        )
         donut_items.append({
             "label": row["platform_name"],
             "value": value,
@@ -694,17 +809,22 @@ def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
                 "reports.chart_platform_slice_title",
                 label=row["platform_name"], value=display,
             ),
+            "tip": tip,
+            "href": href,
+            "center_label": percent,
         })
         legend.append({
             "name": row["platform_name"],
             "color_class": slice_color_class(len(legend)),
             "main": row["received"],
             "main_prefix": currency_symbol,
-            "percent": _percent_text(value, received_total),
+            "percent": percent,
             "meta": i18n.t(
                 "reports.legend_platform_meta",
                 n=row.get("order_count") or 0, deduction=deduction_text, per_order=per_order,
             ),
+            "href": href,
+            "tip": tip,
         })
 
     category_rows = data.get("by_category") or []
@@ -718,20 +838,43 @@ def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
         value = _value_decimal(row, "amount", "amount_minor", decimals)
         if value <= 0:
             continue
-        label = row["category_name"] or "—"
+        label = row["category_name"] or i18n.t("expenses.category_none")
         display = f"{currency_symbol}{row['amount']}"
+        percent = _percent_text(value, expense_total)
+        category_id = row.get("category_id")
+        href = None
+        if bounds:
+            href = "/expenses?" + urlencode({
+                "date_from": bounds[0],
+                "date_to": bounds[1],
+                "category": category_id if category_id is not None else "none",
+            })
+        tip = _tip(
+            label,
+            display,
+            [
+                (percent_label, percent),
+                (i18n.t("reports.expense_count"), str(row.get("expense_count") or 0)),
+            ],
+            i18n.t("chart.open_expenses") if href else "",
+        )
         category_items.append({
             "label": label,
             "value": value,
             "title": i18n.t("reports.chart_row_title", label=label, value=display),
+            "tip": tip,
+            "href": href,
+            "center_label": percent,
         })
         category_legend.append({
             "name": label,
             "color_class": slice_color_class(len(category_legend)),
             "main": row["amount"],
             "main_prefix": currency_symbol,
-            "percent": _percent_text(value, expense_total),
+            "percent": percent,
             "meta": i18n.t("reports.legend_category_meta", n=row.get("expense_count") or 0),
+            "href": href,
+            "tip": tip,
         })
 
     received_caption = i18n.t("reports.chart_platform_received")
@@ -742,19 +885,38 @@ def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
     hours_items = []
     for row in data.get("hours") or []:
         hour_text = row["hour"]
+        hour_int = int(hour_text)
+        order_count = row["order_count"]
         received_display = f"{currency_symbol}{row['received']}"
-        if row["order_count"]:
+        if order_count:
             title = i18n.t(
                 "reports.chart_hour_title",
                 h=hour_text, received=received_display,
-                n=row["order_count"], per_order=row["received_per_order"] or "—",
+                n=order_count, per_order=row["received_per_order"] or "—",
             )
         else:
             title = i18n.t("reports.chart_hour_idle", h=hour_text)
+        href = None
+        if bounds and order_count:
+            href = "/orders?" + urlencode({
+                "date_from": bounds[0], "date_to": bounds[1], "hour": hour_int,
+            })
+        tip = _tip(
+            i18n.t("chart.hour_title", h=hour_text),
+            received_display,
+            [
+                (i18n.t("reports.order_count"), str(order_count)),
+                (i18n.t("reports.received_per_order"), _money_text(row.get("received_per_order"), currency_symbol)),
+            ],
+            i18n.t("chart.open_orders") if href else "",
+        )
         hours_items.append({
-            "label": hour_text if int(hour_text) % 3 == 0 else "",
-            "value": Decimal(int(row["received_minor"])).scaleb(-decimals),
+            "label": hour_text if hour_int % 3 == 0 else "",
+            "value": _value_decimal(row, "received", "received_minor", decimals),
             "title": title,
+            "href": href,
+            "tip": tip,
+            "row_key": f"hour-{hour_int}",
         })
     hours_chart = vertical_bars(
         hours_items,
@@ -768,13 +930,23 @@ def monthly_charts(data: dict, currency_symbol: str, decimals: int = 2) -> dict:
     band_rows = (data.get("hourly_bands") or {}).get("bands") or []
     band_items = []
     if band_rows and sum(row["shift_count"] for row in band_rows) > 0:
-        for row in band_rows:
+        for band_index, row in enumerate(band_rows):
             display = i18n.t("reports.band_count", n=row["shift_count"])
+            selectable = row["shift_count"] > 0
             band_items.append({
                 "label": row["label"],
                 "value": row["shift_count"],
                 "display": display,
                 "title": i18n.t("reports.chart_row_title", label=row["label"], value=display),
+                "tip": _tip(
+                    i18n.t("chart.band_title", label=row["label"]),
+                    display,
+                    [],
+                    i18n.t("chart.filter_band") if selectable else "",
+                ),
+                "selectable": selectable,
+                "dates": row.get("dates") or [],
+                "band_index": band_index,
             })
     band_caption = i18n.t("reports.chart_hourly_bands")
 
@@ -820,10 +992,12 @@ def _percent_text(part: Decimal, total: Decimal) -> str:
 
 
 def yearly_chart(data: dict, metric: str, currency_symbol: str, decimals: int = 2) -> dict | None:
-    """年度汇总页的月度柱状图视图模型（支持指标切换）。"""
+    """年度汇总页的月度柱状图视图模型（支持指标切换与月度钻取）。"""
     label_key = dict(YEARLY_METRICS).get(metric, YEARLY_METRICS[0][1])
     metric_label = i18n.t(label_key)
     items: list[dict] = []
+    # tooltip 参考行候选：均为年度报表已返回的同口径字段，排除当前主指标避免重复。
+    extra_money_fields = ("received", "expenses", "card_cost", "net")
     for row in data.get("months", []):
         month = row["month"]
         raw = row.get(metric)
@@ -835,11 +1009,22 @@ def yearly_chart(data: dict, metric: str, currency_symbol: str, decimals: int = 
             if minor is not None else _decimal(raw)
         )
         display = f"{currency_symbol}{raw}"
+        href = _monthly_url(month)
+        tip_rows: list[tuple[str, str]] = []
+        for key in extra_money_fields:
+            if key == metric or row.get(key) is None:
+                continue
+            tip_rows.append((i18n.t(f"reports.{key}"), _money_text(row[key], currency_symbol)))
+        if row.get("order_count") is not None:
+            tip_rows.append((i18n.t("reports.order_count"), str(row["order_count"])))
         items.append({
             "label": month[-2:],
             "value": value,
             "display": display,
             "title": i18n.t("reports.chart_row_title", label=month, value=display),
+            "href": href,
+            "tip": _tip(month, display, tip_rows, i18n.t("chart.open_month") if href else ""),
+            "row_key": month,
         })
     caption = i18n.t("reports.chart_yearly_caption", metric=metric_label)
     return vertical_bars(
@@ -854,7 +1039,7 @@ def yearly_chart(data: dict, metric: str, currency_symbol: str, decimals: int = 
 def efficiency_chart(
     data: dict, metric: str, currency_symbol: str = ""
 ) -> dict | None:
-    """效率分析页的逐月折线图视图模型（无数据月份断线）。"""
+    """效率分析页的逐月折线图视图模型（无数据月份断线，但保留空档交互）。"""
     label_key = dict(EFFICIENCY_METRICS).get(metric, EFFICIENCY_METRICS[0][1])
     metric_label = i18n.t(label_key)
     prefix = currency_symbol if metric in _EFFICIENCY_CURRENCY_METRICS else ""
@@ -862,14 +1047,35 @@ def efficiency_chart(
     for row in data.get("months", []):
         month = row["month"]
         raw = row.get(metric)
+        # 主值带指标对应的货币符号；纯数字指标（班均单量/单均分钟）保持原字符串。
+        display = f"{prefix}{raw}" if raw is not None else None
+        href = _monthly_url(month) if raw is not None else None
+        tip_rows: list[tuple[str, str]] = []
+        for m_key, m_label_key in EFFICIENCY_METRICS:
+            if m_key == metric and raw is not None:
+                continue
+            m_raw = row.get(m_key)
+            if m_raw is None:
+                continue
+            m_prefix = currency_symbol if m_key in _EFFICIENCY_CURRENCY_METRICS else ""
+            tip_rows.append((i18n.t(m_label_key), f"{m_prefix}{m_raw}"))
+        tip = _tip(
+            month,
+            display if display is not None else i18n.t("chart.no_data"),
+            tip_rows,
+            i18n.t("chart.open_month") if href else "",
+        )
         items.append({
             "label": month[-2:],
             "value": None if raw is None else _decimal(raw),
-            "display": raw,
+            "display": display,
             "title": (
-                i18n.t("reports.chart_row_title", label=month, value=raw)
-                if raw is not None else None
+                i18n.t("reports.chart_row_title", label=month, value=display)
+                if display is not None else None
             ),
+            "href": href,
+            "tip": tip,
+            "row_key": month,
         })
     caption = i18n.t("reports.chart_efficiency_caption", metric=metric_label)
     return line_chart(
@@ -886,11 +1092,15 @@ def trend_chart(series: list[dict], currency_symbol: str, decimals: int = 2) -> 
     items: list[dict] = []
     for row in series:
         display = f"{currency_symbol}{row['net']}"
+        href = _monthly_url(row["month"])
         items.append({
             "label": row["month"][-2:],
             "value": _value_decimal(row, "net", "net_minor", decimals),
             "display": display,
             "title": i18n.t("reports.chart_row_title", label=row["month"], value=display),
+            "href": href,
+            "tip": _tip(row["month"], display, [], i18n.t("chart.open_month") if href else ""),
+            "row_key": row["month"],
         })
     if not items:
         return None

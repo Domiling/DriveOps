@@ -14,6 +14,14 @@
         {% endfor %}
       </select>
     </label>
+    <label class="inline">{{ t('orders.hour_filter') }}
+      <select class="select" name="hour">
+        <option value="">{{ t('common.all') }}</option>
+        {% for h in range(24) %}
+        <option value="{{ h }}" {{ 'selected' if hour is not none and hour == h }}>{{ t('orders.hour_option', h='%02d'|format(h)) }}</option>
+        {% endfor %}
+      </select>
+    </label>
     <label class="inline">{{ t('orders.status') }}
       <select class="select" name="status">
         <option value="">{{ t('common.all') }}</option>
@@ -23,7 +31,7 @@
     </label>
     <label class="inline">{{ t('orders.kw_short') }} <input class="input" type="search" name="kw" value="{{ kw }}" placeholder="{{ t('orders.kw_ph') }}" maxlength="64"></label>
     <button class="btn" type="submit">{{ t('common.filter') }}</button>
-    {% if date_from or date_to or platform or status or kw or shift_date %}<a class="btn ghost" href="/orders">{{ t('common.reset') }}</a>{% endif %}
+    {% if date_from or date_to or platform or status or kw or shift_date or hour is not none %}<a class="btn ghost" href="/orders">{{ t('common.reset') }}</a>{% endif %}
   </form>
   <div class="toolbar-actions">
     <button class="btn primary" data-open-drawer="order-drawer" data-mode="create">{{ t('orders.new') }}</button>

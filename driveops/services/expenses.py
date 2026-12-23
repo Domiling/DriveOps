@@ -75,6 +75,7 @@ def list_expenses(
     date_from: str | None = None,
     date_to: str | None = None,
     category_id: int | None = None,
+    uncategorized: bool = False,
     shift_date: str | None = None,
     kw: str | None = None,
     sort: str = "date",
@@ -96,7 +97,9 @@ def list_expenses(
         parse_date_str(shift_date, field="班次日期")
         where.append("s.work_date = ?")
         params.append(shift_date)
-    if category_id is not None:
+    if uncategorized:
+        where.append("e.category_id IS NULL")
+    elif category_id is not None:
         where.append("e.category_id = ?")
         params.append(category_id)
     if kw:

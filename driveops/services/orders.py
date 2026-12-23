@@ -103,6 +103,7 @@ def list_orders(
     status: str | None = None,
     shift_id: int | None = None,
     shift_date: str | None = None,
+    hour: int | None = None,
     sort: str = "shift_date",
     direction: str = "desc",
     limit: int = 20,
@@ -132,6 +133,12 @@ def list_orders(
         if status not in ("settled", "unsettled"):
             raise ApiError(400, i18n.t("err.validation", detail="status"))
         where.append("o.received_minor IS NULL" if status == "unsettled" else "o.received_minor IS NOT NULL")
+    if hour is not None:
+        # 接单小时筛选：与月报「按时段分布」同口径（按 accepted_time 前两位小时归档）
+        if isinstance(hour, bool) or not isinstance(hour, int) or not (0 <= hour <= 23):
+            raise ApiError(400, i18n.t("err.validation", detail="hour"))
+        where.append("substr(o.accepted_time, 1, 2) = ?")
+        params.append(f"{hour:02d}")
     if kw:
         where.append("(o.note LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\')")
         escaped = "%" + escape_like(kw) + "%"
