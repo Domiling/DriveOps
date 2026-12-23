@@ -193,6 +193,29 @@ python -m pytest
 
 测试覆盖配置、迁移、金额与时间、API 和页面、报表、备份/清理、审计、安全与在线升级；测试不访问真实网络。
 
+## 发布流程（维护者）
+
+发版统一使用仓库自带的 `scripts/release.py`（纯 Python 标准库脚本），避免手工打包和漏写 Release 说明。
+
+1. **准备**：在 `CHANGELOG.md` 新增 `## [X.Y.Z] - YYYY-MM-DD` 章节并写入更新说明（`[Unreleased]` 清空），把 `driveops/version.py` 的 `__version__` 改为 `X.Y.Z`，提交所有改动保持工作区干净（提交信息建议 `发布 X.Y.Z：简短标题`）。
+2. **本地预演（默认 dry-run，不推送、不打 tag、不动远端）**：
+
+   ```bash
+   python scripts/release.py
+   ```
+
+   预演会自动运行全量 `pytest`（优先使用仓库 `.venv` 的解释器），把 `driveops/` 按固定排序与固定时间戳打包成可重复的 `dist/driveops-<X.Y.Z>.zip` 和 `.sha256`，并按在线升级器的解压规则做本地预检。如网络环境需要代理，可加 `--proxy http://127.0.0.1:端口` 或设置 `HTTPS_PROXY` 环境变量。
+3. **正式发布**：
+
+   ```bash
+   python scripts/release.py --publish
+   ```
+
+   脚本通过预检后依次：快进推送发布分支（默认 `master`）→ 创建并推送附注标签 `vX.Y.Z` → **草稿态**创建 GitHub Release（标题 `vX.Y.Z`，正文自动取 `CHANGELOG.md` 该版本章节）并上传 `driveops-<X.Y.Z>.zip` 与 `.sha256` 两个附件 → 确认附件上传完整后转为公开 → 匿名访问 `releases/latest` 并下载公网 zip 核对 SHA-256 与解压规则。已存在的 tag 或 Release 会被拒绝覆盖。
+4. **只补发布正文**：`python scripts/release.py --update-notes` 仅用 `CHANGELOG.md` 当前版本章节更新已存在 Release 的标题与正文，不改动 tag 和附件。
+
+凭证通过 `GITHUB_TOKEN` 环境变量或系统 git 凭证管理器（`git credential`）自动获取，切勿把令牌写入代码或文档。
+
 ## 项目结构
 
 ```text
@@ -205,6 +228,7 @@ python -m pytest
 │       ├── templates/       # Jinja2 页面
 │       └── static/          # app.css、app.js 与项目 Logo
 ├── tests/                   # pytest 测试
+├── scripts/                 # 仓库维护脚本（release.py 发布脚本）
 ├── config.example.toml      # 配置示例
 ├── requirements.txt         # 运行依赖
 ├── requirements-dev.txt     # 开发/测试依赖

@@ -38,3 +38,31 @@
 - [ ] 新文案已进 `i18n.py`；无硬编码业务常量
 - [ ] CHANGELOG.md 更新
 - [ ] README 与实装进度同步：功能状态表、里程碑说明跟随本次改动更新；README 不写死版本号（版本事实源为 `driveops/version.py` 与 `CHANGELOG.md`）
+
+## 发布流程（维护者）
+
+发版统一走仓库自带的 `scripts/release.py`（纯 Python 3.11+ 标准库，脚本自身不需要第三方依赖），**禁止手工拼 zip 或绕过脚本直接建正式 Release**。
+
+### 固定格式约定
+
+- **版本与标签**：版本号唯一事实源为 `driveops/version.py` 的 `__version__`；tag 固定为 `v{version}`，且必须使用**附注标签（annotated tag）**。发布提交信息格式：`发布 X.Y.Z：简短标题`。
+- **冻结纪律**：已推送的 tag 与已公开 Release 的 zip 附件一律冻结，禁止覆盖 tag、强推分支或重传同名 zip；若包有问题递增新版本号重发。`--update-notes` 除外（只允许改标题与正文）。
+- **Release 元数据**：`name` 固定为 `vX.Y.Z`，`body` 必须取自 `CHANGELOG.md` 中 `## [X.Y.Z]` 整节 Markdown（外加发布日期与对比链接），**禁止只写版本号或留空正文**。
+- **升级包格式（在线升级器硬约束）**：资产名 `driveops-<version>.zip`，zip 内直接以 `driveops/` 开头（不得多套一层文件夹），排除 `__pycache__`/`*.pyc` 等非白名单文件，必须包含 `app.py`、`version.py`（版本号与目标一致）与 `migrations/*.sql`；同时上传配套的 `<zip名>.sha256`（`<sha256>  <zip名>\n`）。
+
+### 标准执行步骤
+
+1. **准备版本号与说明**：把 `CHANGELOG.md` 的 `[Unreleased]` 内容归入 `## [X.Y.Z] - YYYY-MM-DD` 章节（确保有实质更新说明，`[Unreleased]` 清空）；将 `driveops/version.py` 的 `__version__` 改为 `X.Y.Z`；同步 README 实装进度（README 不写死版本号）。
+2. **测试并提交干净工作区**：运行 `pytest` 全绿，按提交规则提交（作者 `Domiling` + AI 执行时 `Co-authored-by` trailer）。
+3. **本地预演（默认模式，绝不写远端）**：执行 `python scripts/release.py`。脚本会跑全量 `pytest`（自动优先用仓库 `.venv`）、打可重复 zip 与 `.sha256`、按线上升级器规则本地预检，并输出 Release 正文摘要。此模式不推送、不打 tag、不调用远端写接口。
+4. **正式发布**：预演通过后执行 `python scripts/release.py --publish`。脚本会自动完成：
+   - 拒绝脏工作区、非发布分支（默认 `master`）、非空 `[Unreleased]`、非快进 push、本地或远端已存在的 tag/Release；
+   - 快进推送 `master`、创建并推送附注 tag `vX.Y.Z`；
+   - 先以**草稿态**创建 Release 并上传 zip 与 `.sha256`，确认两个附件上传完整后再转为公开（避免 `latest` 出现传了一半的 Release）；
+   - 最后用匿名请求访问 `releases/latest`、下载公网 zip 复核 SHA-256 与升级解压规则。
+5. **仅补正文**：若发现已发布 Release 正文漏写或需修订，执行 `python scripts/release.py --update-notes`（只改 `name`/`body`，不动 tag 和附件，发版者仍需在改动后重新审阅 diff）。
+
+### 凭证与网络
+
+- GitHub 凭证只从环境变量 `GITHUB_TOKEN` / `GH_TOKEN` 或 `git credential`（系统凭证管理器缓存）读取，**禁止把令牌写进脚本、文档或提交历史**。
+- 需要代理时给脚本传 `--proxy http://...`，或预先设置标准环境变量 `HTTPS_PROXY`；脚本不会自行修改你的 git 全局配置。

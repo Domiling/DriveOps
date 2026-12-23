@@ -4,6 +4,12 @@ DriveOps 的全部重要变更记录于此。格式遵循
 [Keep a Changelog](https://keepachangelog.com/)，版本号遵循
 [语义化版本](https://semver.org/)。
 
+## [Unreleased]
+
+### 新增
+
+- **发布脚本 `scripts/release.py` 与发布流程 SOP**：将原先未成文的手动发版固定为标准流程——默认本地预演（dry-run，不推送、不打 tag、不碰远端），`--publish` 时自动完成快进推送分支、创建并推送附注 tag `vX.Y.Z`、以草稿态创建 Release 传齐 zip 与 `.sha256` 双附件后再转公开，最后匿名访问 `releases/latest` 下载公网 zip 复核 SHA-256 与升级解压规则。脚本版本号只读 `driveops/version.py`，正文自动提取 `CHANGELOG.md` 对应版本章节（禁止空章节、拒绝非空 `[Unreleased]` 正式发版、拒绝覆盖已存在 tag/Release），打包固定时间戳与排序可重复；另支持 `--update-notes` 仅补全已发布 Release 标题与正文而不触碰附件与 tag。`AGENTS.md` 与 `README.md` 同步写入发布流程 SOP，并新增离线单测覆盖。
+
 ## [0.6.1] - 2026-12-24
 
 ### 新增
